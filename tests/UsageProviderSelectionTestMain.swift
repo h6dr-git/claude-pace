@@ -47,6 +47,11 @@ struct UsageProviderSelectionTestMain {
         try testNoStraySeparators()
         try testBlankedWindowsAreNoReading()
         try testCodexRowsOnlyInCodexMode()
+        testGeminiAndDualProviderParsingIsExplicitAndFailClosed()
+        testGeminiSnapshotSelectionAndEndedWindows()
+        testGeminiRingSelectionAndSettingsCoexistence()
+        testDualModeCompositionAndIndependentFailures()
+        try testConcentricDoubleRings()
 
         guard failures == 0 else {
             fputs("FAIL: \(failures) usage-provider assertions failed\n", stderr)
@@ -738,7 +743,7 @@ struct UsageProviderSelectionTestMain {
             expect(choice?.fellBackFrom == nil, "\(name): auto never reports a fallback")
 
             let composition = MenuComposition.compose(
-                providerMode: .claude, claudeSnapshot: snapshot, collectorState: collector, now: realNow
+                providerMode: .claude, claudeSnapshot: snapshot, collectorState: collector, ringSetting: .auto, now: realNow
             )
             expectEqual(composition.ring?.window, .model("Fable"), "\(name): the menu bar draws Fable")
             expectEqual(composition.ring?.used, 91, "\(name): the menu bar draws 91%")
@@ -768,7 +773,7 @@ struct UsageProviderSelectionTestMain {
             modelWindows: ["Fable": RLWindow(used_percentage: 91, resets_at: t + 86_400)],
             model: nil, fiveHourAbsentSince: t - 86_400, source: "usage-poll"
         )
-        let fableOwn = MenuComposition.compose(providerMode: .claude, claudeSnapshot: ownReset, now: now)
+        let fableOwn = MenuComposition.compose(providerMode: .claude, claudeSnapshot: ownReset, ringSetting: .auto, now: now)
         expectEqual(fableOwn.ring?.window, .model("Fable"), "own reset: auto picks Fable")
         // Six of Fable's seven days have gone; the week's five would be wrong.
         expect(
@@ -786,11 +791,19 @@ struct UsageProviderSelectionTestMain {
 
         // Older than ten minutes: still the same window, drawn faded.
         let stale = MenuComposition.compose(
-            providerMode: .claude, claudeSnapshot: try absentSnapshot(),
+            providerMode: .claude, claudeSnapshot: try absentSnapshot(), ringSetting: .auto,
             now: realNow.addingTimeInterval(20 * 60)
         )
         expect(stale.ring?.dimmed == true, "a stale reading dims the ring")
         expect(stale.toolTip.hasSuffix(" · 갱신 멈춤"), "a stale reading says so in the tooltip")
+
+        // Default concentric mode also dims and marks stale.
+        let staleDouble = MenuComposition.compose(
+            providerMode: .claude, claudeSnapshot: try absentSnapshot(),
+            now: realNow.addingTimeInterval(20 * 60)
+        )
+        expect(staleDouble.claudeConcentric?.dimmed == true, "a stale reading dims the concentric ring")
+        expect(staleDouble.toolTip.hasSuffix(" · 갱신 멈춤"), "a stale concentric reading says so in the tooltip")
     }
 
     private static func testRingTieBreaks() {
@@ -864,49 +877,60 @@ struct UsageProviderSelectionTestMain {
     }
 
     private static func testRingSettingsParsing() throws {
-        func ring(_ text: String?) -> RingSetting { ClaudePaceSettings.ring(from: text.map { Data($0.utf8) }) }
-        expectEqual(ring(nil), .auto, "missing settings file means auto")
-        expectEqual(ring(""), .auto, "empty settings file means auto")
-        expectEqual(ring("{not json"), .auto, "garbage means auto")
-        expectEqual(ring("[\"week\"]"), .auto, "a non-object means auto")
-        expectEqual(ring(#"{"ring":"week"}"#), .auto, "no schema means auto")
-        expectEqual(ring(#"{"schema":"claudepace-settings.v2","ring":"week"}"#), .auto, "another schema means auto")
-        expectEqual(ring(#"{"schema":"claudepace-settings.v1","ring":"weekly"}"#), .auto, "an unknown value means auto")
-        expectEqual(ring(#"{"schema":"claudepace-settings.v1","ring":"model:"}"#), .auto, "a bucket without a name means auto")
-        expectEqual(ring(#"{"schema":"claudepace-settings.v1","ring":"model:  "}"#), .auto, "a blank bucket name means auto")
-        expectEqual(ring(#"{"schema":"claudepace-settings.v1","ring":7}"#), .auto, "a non-string ring means auto")
-        expectEqual(ring(#"{"schema":"claudepace-settings.v1"}"#), .auto, "no ring means auto")
-        expectEqual(ring(#"{"schema":"claudepace-settings.v1","ring":"auto"}"#), .auto, "auto")
-        expectEqual(ring(#"{"schema":"claudepace-settings.v1","ring":"week"}"#), .pinned(.week), "week")
-        expectEqual(ring(#"{"schema":"claudepace-settings.v1","ring":"five"}"#), .pinned(.five), "five")
-        expectEqual(ring(#"{"schema":"claudepace-settings.v1","ring":"model:Fable"}"#), .pinned(.model("Fable")), "a bucket")
+        func ring(_ text: String?) -> RingSetting { CadenceSettings.ring(from: text.map { Data($0.utf8) }) }
+        expectEqual(ring(nil), .double, "missing settings file means double")
+        expectEqual(ring(""), .double, "empty settings file means double")
+        expectEqual(ring("{not json"), .double, "garbage means double")
+        expectEqual(ring("[\"week\"]"), .double, "a non-object means double")
+        expectEqual(ring(#"{"ring":"week"}"#), .double, "no schema means double")
+        expectEqual(ring(#"{"schema":"cadence-settings.v2","ring":"week"}"#), .double, "another schema means double")
+        expectEqual(ring(#"{"schema":"cadence-settings.v1","ring":"weekly"}"#), .double, "an unknown value means double")
+        expectEqual(ring(#"{"schema":"cadence-settings.v1","ring":"model:"}"#), .double, "a bucket without a name means double")
+        expectEqual(ring(#"{"schema":"cadence-settings.v1","ring":"model:  "}"#), .double, "a blank bucket name means double")
+        expectEqual(ring(#"{"schema":"cadence-settings.v1","ring":7}"#), .double, "a non-string ring means double")
+        expectEqual(ring(#"{"schema":"cadence-settings.v1"}"#), .double, "no ring means double")
+        expectEqual(ring(#"{"schema":"cadence-settings.v1","ring":"double"}"#), .double, "double")
+        expectEqual(ring(#"{"schema":"cadence-settings.v1","ring":"auto"}"#), .auto, "auto")
+        expectEqual(ring(#"{"schema":"cadence-settings.v1","ring":"week"}"#), .pinned(.week), "week")
+        expectEqual(ring(#"{"schema":"cadence-settings.v1","ring":"five"}"#), .pinned(.five), "five")
+        expectEqual(ring(#"{"schema":"cadence-settings.v1","ring":"model:Fable"}"#), .pinned(.model("Fable")), "a bucket")
+        expectEqual(ring(#"{"schema":"claudepace-settings.v1","ring":"week"}"#), .pinned(.week), "legacy claudepace-settings.v1 still reads")
 
-        for setting: RingSetting in [.auto, .pinned(.week), .pinned(.five), .pinned(.model("Fable \"4\" / 1M"))] {
-            let data = ClaudePaceSettings.data(setting: setting, over: nil)
-            expectEqual(ClaudePaceSettings.ring(from: data), setting, "\(setting.rawValue) round-trips")
+        for setting: RingSetting in [.double, .auto, .pinned(.week), .pinned(.five), .pinned(.model("Fable \"4\" / 1M"))] {
+            let data = CadenceSettings.data(setting: setting, over: nil)
+            expectEqual(CadenceSettings.ring(from: data), setting, "\(setting.rawValue) round-trips")
             let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            expect(object?["schema"] as? String == "claudepace-settings.v1", "\(setting.rawValue): written with the v1 schema")
+            expect(object?["schema"] as? String == "cadence-settings.v1", "\(setting.rawValue): written with the v1 schema")
         }
-        let kept = ClaudePaceSettings.data(
+        let kept = CadenceSettings.data(
             setting: .pinned(.week),
-            over: Data(#"{"schema":"claudepace-settings.v1","ring":"auto","later":true}"#.utf8)
+            over: Data(#"{"schema":"cadence-settings.v1","ring":"auto","later":true}"#.utf8)
         )
         let keptObject = kept.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         expect(keptObject?["later"] as? Bool == true, "other keys of a v1 file survive a ring change")
         expect(keptObject?["ring"] as? String == "week", "the ring itself is replaced")
 
+        // Legacy schema upgrades to cadence-settings.v1 on write while keeping other keys.
+        let upgraded = CadenceSettings.data(
+            setting: .pinned(.five),
+            over: Data(#"{"schema":"claudepace-settings.v1","ring":"week","geminiRing":"bucket:gemini-5h"}"#.utf8)
+        )
+        expectEqual(CadenceSettings.geminiRing(from: upgraded), .pinned("gemini-5h"), "legacy upgrade keeps geminiRing")
+        let upgradedObj = upgraded.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        expect(upgradedObj?["schema"] as? String == "cadence-settings.v1", "legacy file upgrades to cadence-settings.v1")
+
         // The store writes through a temporary file and leaves only settings.json.
         let home = FileManager.default.temporaryDirectory
-            .appendingPathComponent("claudepace-settings-test-\(UUID().uuidString)")
+            .appendingPathComponent("cadence-settings-test-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: home) }
-        let store = ClaudePaceSettingsStore(home: home.path)
-        expectEqual(store.loadRing(), .auto, "no settings file yet: auto")
+        let store = CadenceSettingsStore(home: home.path)
+        expectEqual(store.loadRing(), .double, "no settings file yet: double")
         expect(store.saveRing(.pinned(.model("Fable"))), "saving the ring succeeds")
         expectEqual(store.loadRing(), .pinned(.model("Fable")), "the saved ring reads back")
         let directory = store.url.deletingLastPathComponent()
         let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
         expectEqual(files, ["settings.json"], "only settings.json is left behind")
-        expectEqual(store.url.path, home.path + "/Library/Application Support/ClaudePace/settings.json", "settings path")
+        expectEqual(store.url.path, home.path + "/Library/Application Support/Cadence/settings.json", "settings path")
     }
 
     private static func testPlanningLineArithmetic() {
@@ -1135,35 +1159,43 @@ struct UsageProviderSelectionTestMain {
 
     private static func testRingSubmenuOptions() throws {
         let absent = try absentSnapshot()
+        let doubleOpt = RingChoice.options(for: .double, in: absent, at: realNow)
+        expectEqual(
+            doubleOpt.map(\.title),
+            ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)", "주간 전체", "Fable 주간"],
+            "double ring option comes first"
+        )
+        expectEqual(doubleOpt.map(\.isSelected), [true, false, false, false], "checkmark on double")
+        expectEqual(doubleOpt.map(\.setting), [.double, .auto, .pinned(.week), .pinned(.model("Fable"))], "items carry their setting")
+
         let auto = RingChoice.options(for: .auto, in: absent, at: realNow)
-        expectEqual(auto.map(\.title), ["자동 (가장 많이 쓴 한도)", "주간 전체", "Fable 주간"], "no 5-hour item without a reading")
-        expectEqual(auto.map(\.isSelected), [true, false, false], "checkmark on auto")
-        expectEqual(auto.map(\.setting), [.auto, .pinned(.week), .pinned(.model("Fable"))], "items carry their setting")
+        expectEqual(auto.map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)", "주간 전체", "Fable 주간"], "no 5-hour item without a reading")
+        expectEqual(auto.map(\.isSelected), [false, true, false, false], "checkmark on auto")
 
         let pinnedFive = RingChoice.options(for: .pinned(.five), in: absent, at: realNow)
         expectEqual(
             pinnedFive.map(\.title),
-            ["자동 (가장 많이 쓴 한도)", "주간 전체", "Fable 주간", "5시간 (지금 값 없음)"],
+            ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)", "주간 전체", "Fable 주간", "5시간 (지금 값 없음)"],
             "a pinned window without a reading stays listed, last"
         )
-        expectEqual(pinnedFive.map(\.isSelected), [false, false, false, true], "and keeps the checkmark")
-        expectEqual(pinnedFive.map(\.isEnabled), [true, true, true, false], "greyed out: nothing to switch to")
+        expectEqual(pinnedFive.map(\.isSelected), [false, false, false, false, true], "and keeps the checkmark")
+        expectEqual(pinnedFive.map(\.isEnabled), [true, true, true, true, false], "greyed out: nothing to switch to")
         expectEqual(pinnedFive.last?.setting, .pinned(.five), "it still carries the pinned setting")
         let pinnedGone = RingChoice.options(for: .pinned(.model("Opus")), in: nil, at: realNow)
         expectEqual(
             pinnedGone.map(\.title),
-            ["자동 (가장 많이 쓴 한도)", "Opus 주간 (지금 값 없음)"],
+            ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)", "Opus 주간 (지금 값 없음)"],
             "with no reading shown the pinned bucket is still listed"
         )
         // The all-models week is listed like the others: only with a reading.
         let pinnedWeek = RingChoice.options(for: .pinned(.week), in: nil, at: realNow)
-        expectEqual(pinnedWeek.map(\.title), ["자동 (가장 많이 쓴 한도)", "주간 전체 (지금 값 없음)"], "a pinned week without a reading is listed once")
-        expectEqual(pinnedWeek.map(\.isSelected), [false, true], "checked")
-        expectEqual(pinnedWeek.map(\.isEnabled), [true, false], "and greyed out")
+        expectEqual(pinnedWeek.map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)", "주간 전체 (지금 값 없음)"], "a pinned week without a reading is listed once")
+        expectEqual(pinnedWeek.map(\.isSelected), [false, false, true], "checked")
+        expectEqual(pinnedWeek.map(\.isEnabled), [true, true, false], "and greyed out")
         expectEqual(pinnedWeek.last?.setting, .pinned(.week), "carrying the pinned setting")
         let pinnedWeekShown = RingChoice.options(for: .pinned(.week), in: absent, at: realNow)
-        expectEqual(pinnedWeekShown.map(\.title), ["자동 (가장 많이 쓴 한도)", "주간 전체", "Fable 주간"], "a pinned week with a reading is listed once, enabled")
-        expectEqual(pinnedWeekShown.map(\.isSelected), [false, true, false], "with the checkmark")
+        expectEqual(pinnedWeekShown.map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)", "주간 전체", "Fable 주간"], "a pinned week with a reading is listed once, enabled")
+        expectEqual(pinnedWeekShown.map(\.isSelected), [false, false, true, false], "with the checkmark")
 
         let t = now.timeIntervalSince1970
         let pro = Snapshot(
@@ -1172,9 +1204,9 @@ struct UsageProviderSelectionTestMain {
             sevenDayOpus: nil, sevenDaySonnet: nil, modelWindows: nil, model: nil
         )
         let proOptions = RingChoice.options(for: .pinned(.five), in: pro, at: now)
-        expectEqual(proOptions.map(\.title), ["자동 (가장 많이 쓴 한도)", "주간 전체", "5시간"], "a 5-hour reading lists 5시간")
-        expectEqual(proOptions.map(\.isSelected), [false, false, true], "checkmark on the pinned window")
-        expectEqual(RingChoice.options(for: .auto, in: nil, at: now).map(\.title), ["자동 (가장 많이 쓴 한도)"], "no snapshot: auto only")
+        expectEqual(proOptions.map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)", "주간 전체", "5시간"], "a 5-hour reading lists 5시간")
+        expectEqual(proOptions.map(\.isSelected), [false, false, false, true], "checkmark on the pinned window")
+        expectEqual(RingChoice.options(for: .auto, in: nil, at: now).map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)"], "no snapshot: double + auto only")
 
         // A week that ended is no reading either: not offered, like an ended 5-hour window.
         let weekEnded = Snapshot(
@@ -1182,18 +1214,18 @@ struct UsageProviderSelectionTestMain {
             sevenDay: RLWindow(used_percentage: 60, resets_at: t - 60),
             sevenDayOpus: nil, sevenDaySonnet: nil, modelWindows: nil, model: nil, source: "usage-poll"
         )
-        expectEqual(RingChoice.options(for: .auto, in: weekEnded, at: now).map(\.title), ["자동 (가장 많이 쓴 한도)", "5시간"], "an ended week is not offered")
+        expectEqual(RingChoice.options(for: .auto, in: weekEnded, at: now).map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)", "5시간"], "an ended week is not offered")
         let weekEndedPinned = RingChoice.options(for: .pinned(.week), in: weekEnded, at: now)
-        expectEqual(weekEndedPinned.map(\.title), ["자동 (가장 많이 쓴 한도)", "5시간", "주간 전체 (지금 값 없음)"], "a pinned ended week stays listed, last")
-        expectEqual(weekEndedPinned.map(\.isEnabled), [true, true, false], "greyed out")
+        expectEqual(weekEndedPinned.map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)", "5시간", "주간 전체 (지금 값 없음)"], "a pinned ended week stays listed, last")
+        expectEqual(weekEndedPinned.map(\.isEnabled), [true, true, true, false], "greyed out")
 
         // A reading too old to show offers none of its windows.
         let dayOld = MenuComposition.compose(
             providerMode: .claude, claudeSnapshot: absent, now: realNow.addingTimeInterval(25 * 3600)
         )
-        expectEqual(dayOld.ringOptions.map(\.title), ["자동 (가장 많이 쓴 한도)"], "a hidden reading lists no windows")
+        expectEqual(dayOld.ringOptions.map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)"], "a hidden reading lists no windows")
 
-        let composition = MenuComposition.compose(providerMode: .claude, claudeSnapshot: pro, now: now)
+        let composition = MenuComposition.compose(providerMode: .claude, claudeSnapshot: pro, ringSetting: .auto, now: now)
         expectEqual(composition.ring?.window, .five, "Pro: auto picks the fuller 5-hour window")
         // The pace tick: the elapsed fraction of the 5-hour window, 3 of 5 hours.
         expectEqual(composition.ring?.pace, 0.6, "Pro: the ring's pace tick is where the 5-hour window stands")
@@ -1239,7 +1271,7 @@ struct UsageProviderSelectionTestMain {
         expectEqual(missing.image, .unavailable(accessibilityDescription: "Claude 사용량 확인 불가"), "no snapshot: ?")
         expectEqual(missing.toolTip, ClaudeUsageUnavailablePresentation.toolTip, "no snapshot: tooltip")
         expect(texts(missing.entries).contains("스냅샷 없음 · 아직 한 번도 수집되지 않음"), "no snapshot: says so")
-        expectEqual(missing.ringOptions.map(\.title), ["자동 (가장 많이 쓴 한도)"], "Claude mode keeps the submenu")
+        expectEqual(missing.ringOptions.map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)"], "Claude mode keeps the submenu")
 
         let history = MenuComposition.compose(
             providerMode: .claude, claudeSnapshot: nil,
@@ -1270,9 +1302,16 @@ struct UsageProviderSelectionTestMain {
         expect(lines.contains { $0.hasPrefix("[■■■■■■□□□□] 사용 60% · 예상 ") }, "bars as ten cells: \(lines)")
         expect(lines.contains { $0.hasPrefix("[■■■■■■■■■□] 사용 91% · 예상 ") }, "the Fable bar")
         expect(lines.contains("—"), "separators as —")
-        expect(lines.contains("메뉴바 링 ▸ ✓자동 (가장 많이 쓴 한도) | 주간 전체 | Fable 주간"), "the ring submenu")
-        expectEqual(lines.suffix(2).first, "ring: Fable 주간 91%", "the ring line")
+        expect(lines.contains("메뉴바 링 ▸ ✓이중 링 (겉: 주간 · 안: 보조) | 자동 (가장 많이 쓴 한도) | 주간 전체 | Fable 주간"), "the ring submenu")
+        expectEqual(lines.suffix(2).first, "ring: 겉 주간 전체 60% / 안 Fable 주간 91%", "the concentric ring line")
         expectEqual(lines.last, "tooltip: " + composition.toolTip, "the tooltip line")
+
+        let autoComp = MenuComposition.compose(
+            providerMode: .claude, claudeSnapshot: absent, collectorState: okCollector(at: 1_794_875_663), ringSetting: .auto, now: realNow
+        )
+        let autoLines = autoComp.previewText.components(separatedBy: "\n")
+        expect(autoLines.contains("메뉴바 링 ▸ 이중 링 (겉: 주간 · 안: 보조) | ✓자동 (가장 많이 쓴 한도) | 주간 전체 | Fable 주간"), "auto submenu")
+        expectEqual(autoLines.suffix(2).first, "ring: Fable 주간 91%", "single ring line")
 
         let missing = MenuComposition.compose(providerMode: .claude, claudeSnapshot: nil, now: now)
         expect(missing.previewText.contains("\nring: ?\n"), "nothing to draw: ring ?")
@@ -1306,7 +1345,7 @@ struct UsageProviderSelectionTestMain {
         let composition = MenuComposition.compose(providerMode: .claude, claudeSnapshot: bucket, now: now)
         expect(!texts(composition.entries).contains { $0.contains("Fable") }, "the bucket is not shown: \(texts(composition.entries))")
         expectEqual(composition.ring?.window, .week, "nor drives the ring")
-        expectEqual(composition.ringOptions.map(\.title), ["자동 (가장 많이 쓴 한도)", "주간 전체"], "nor is offered to pin")
+        expectEqual(composition.ringOptions.map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)", "주간 전체"], "nor is offered to pin")
         expect(
             composition.previewText.hasSuffix("ring: 주간 전체 60%\ntooltip: AI Usage · Claude · 링 주간 전체 60%"),
             "the preview draws the week: \(composition.previewText)"
@@ -1431,7 +1470,10 @@ struct UsageProviderSelectionTestMain {
             )
         }
         let composition = MenuComposition.compose(providerMode: .claude, claudeSnapshot: justAfter, now: now)
-        expectEqual(composition.ring?.window, .week, "an ended bucket never drives the ring")
+        expectEqual(composition.claudeConcentric?.outer.candidate?.label, "주간 전체", "double ring keeps weekly outer when Fable ended")
+        expectEqual(composition.claudeConcentric?.inner, .missing, "an ended bucket stays missing (dashed), never 0% or stale %")
+        let autoComp = MenuComposition.compose(providerMode: .claude, claudeSnapshot: justAfter, ringSetting: .auto, now: now)
+        expectEqual(autoComp.ring?.window, .week, "an ended bucket never drives the single ring")
         expect(!composition.ringOptions.contains { $0.title.contains("Fable") }, "nor is offered to pin")
     }
 
@@ -1458,8 +1500,14 @@ struct UsageProviderSelectionTestMain {
                 "\(name): the ended week keeps the 주간 전체 (7일) header"
             )
             expect(!texts(composition.entries).contains("주간 전체 (7일) · 링"), "\(name): an ended week is not the ring")
+            expect(!texts(composition.entries).contains("주간 전체 (7일) · 겉 링"), "\(name): an ended week is not the outer ring")
             expect(!texts(composition.entries).contains { $0.hasPrefix("주간 (7일)") }, "\(name): the old name is gone")
-            expectEqual(composition.ring?.window, .five, "\(name): the ring draws the 5-hour window")
+            expectEqual(composition.claudeConcentric?.outer, .missing, "\(name): ended week is dashed outer layer")
+            expectEqual(composition.claudeConcentric?.inner.candidate?.label, "5시간", "\(name): inner ring draws the 5-hour window")
+            let autoComp = MenuComposition.compose(
+                providerMode: .claude, claudeSnapshot: snapshot(capturedAt: capturedAt), ringSetting: .auto, now: now
+            )
+            expectEqual(autoComp.ring?.window, .five, "\(name): single auto ring draws the 5-hour window")
         }
         let secondary = UsageView(snapshot: snapshot(capturedAt: t - 3600), polled: false, now: now).entries
         expectEqual(
@@ -1563,7 +1611,7 @@ struct UsageProviderSelectionTestMain {
         expectEqual(snapshot.reading(snapshot.fiveHour, at: now), .unavailable, "a blanked 5-hour window with its reset ahead is no reading")
         expectEqual(snapshot.reading(snapshot.modelWindows?["Fable"], at: now), .unavailable, "nor is a blanked bucket")
 
-        let composition = MenuComposition.compose(providerMode: .claude, claudeSnapshot: snapshot, now: now)
+        let composition = MenuComposition.compose(providerMode: .claude, claudeSnapshot: snapshot, ringSetting: .auto, now: now)
         let lines = texts(composition.entries)
         expectEqual(barTexts(composition.entries).count, 2, "bars for the week and Opus only: \(lines)")
         // The 5-hour section says why it has no number instead of going missing.
@@ -1579,7 +1627,7 @@ struct UsageProviderSelectionTestMain {
         expect(!lines.contains { line in endedWords.contains { line.contains($0) } }, "no ended text while the resets are ahead")
         expectEqual(RingCandidate.all(in: snapshot, at: now).map(\.window), [.week, .model("Opus")], "no ring candidates")
         expectEqual(composition.ring?.window, .week, "auto draws the fullest real reading")
-        expectEqual(composition.ringOptions.map(\.title), ["자동 (가장 많이 쓴 한도)", "주간 전체", "Opus 주간"], "the blanked bucket is not offered to pin")
+        expectEqual(composition.ringOptions.map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)", "주간 전체", "Opus 주간"], "the blanked bucket is not offered to pin")
         let pinned = MenuComposition.compose(
             providerMode: .claude, claudeSnapshot: snapshot, ringSetting: .pinned(.model("Fable")), now: now
         )
@@ -1695,7 +1743,7 @@ struct UsageProviderSelectionTestMain {
             texts(nothing.entries).contains("지금 쓸 수 있는 한도 값 없음 — 리셋이 지났거나 조회값에 퍼센트가 없음"),
             "and the menu says why"
         )
-        expectEqual(nothing.ringOptions.map(\.title), ["자동 (가장 많이 쓴 한도)"], "every window blanked: nothing to pin")
+        expectEqual(nothing.ringOptions.map(\.title), ["이중 링 (겉: 주간 · 안: 보조)", "자동 (가장 많이 쓴 한도)"], "every window blanked: nothing to pin")
     }
 
     /// Codex's rows and tooltip are only worked out when Codex is what the
@@ -1724,6 +1772,526 @@ struct UsageProviderSelectionTestMain {
         )
         expectEqual(built.sorted(), ["rows", "tooltip"], "Codex mode builds them, once each")
         expectEqual(codex.entries, [.header("Codex")], "and shows them")
+    }
+
+    // MARK: - Gemini & Dual mode (Claude + Gemini)
+
+    private static func testGeminiAndDualProviderParsingIsExplicitAndFailClosed() {
+        func mode(_ value: String) -> PrimaryUsageProviderMode {
+            PrimaryUsageProviderMode.from(environment: [PrimaryUsageProviderMode.environmentKey: value])
+        }
+        expectEqual(mode("gemini"), .gemini, "gemini enables Gemini mode")
+        expectEqual(mode("  GeMiNi "), .gemini, "gemini trims and ignores case")
+        expectEqual(mode("antigravity"), .gemini, "antigravity alias enables Gemini mode")
+        expectEqual(mode("claude,gemini"), .claudeAndGemini, "claude,gemini enables dual mode")
+        expectEqual(mode("gemini,claude"), .claudeAndGemini, "gemini,claude order-insensitive")
+        expectEqual(mode("claude, antigravity"), .claudeAndGemini, "spaces and antigravity alias work in dual mode")
+
+        // Typos, duplicates, trailing commas, and unsupported combinations must fail closed.
+        for bad in ["claude,", ",gemini", "claude,claude", "gemini,gemini", "claude,codex", "claude,typo", "claude,gemini,codex"] {
+            expectEqual(mode(bad), .grokTransition, "'\(bad)' fails closed")
+        }
+
+        expect(PrimaryUsageProviderMode.gemini.shouldPollGemini, "Gemini mode polls Gemini")
+        expect(!PrimaryUsageProviderMode.gemini.shouldPollClaude, "Gemini mode does not poll Claude")
+        expect(!PrimaryUsageProviderMode.gemini.shouldPollCodex, "Gemini mode does not poll Codex")
+        expect(!PrimaryUsageProviderMode.gemini.shouldIngestClaudeHistory, "Gemini mode does not ingest Claude history")
+
+        expect(PrimaryUsageProviderMode.claudeAndGemini.shouldPollClaude, "dual mode polls Claude")
+        expect(PrimaryUsageProviderMode.claudeAndGemini.shouldPollGemini, "dual mode polls Gemini")
+        expect(PrimaryUsageProviderMode.claudeAndGemini.shouldIngestClaudeHistory, "dual mode ingests Claude history")
+        expect(!PrimaryUsageProviderMode.claudeAndGemini.shouldPollCodex, "dual mode does not poll Codex")
+        expect(!PrimaryUsageProviderMode.claude.shouldPollGemini, "Claude-only mode does not poll Gemini")
+        expect(!PrimaryUsageProviderMode.grokTransition.shouldPollGemini, "transition mode does not poll Gemini")
+    }
+
+    private static func testGeminiSnapshotSelectionAndEndedWindows() {
+        let t = now.timeIntervalSince1970
+        let fresh = makeGeminiSnapshot(capturedAt: t - 60)
+        expectEqual(
+            PrimaryUsageSelector.decide(providerMode: .gemini, geminiSnapshot: fresh, now: now),
+            .gemini,
+            "fresh Gemini snapshot is shown"
+        )
+        // Foreign schema/source fails closed.
+        let foreign = GeminiSnapshot(
+            schema: "other.v1", source: "agy-usage", capturedAt: t - 60, groups: fresh.groups
+        )
+        expectEqual(
+            PrimaryUsageSelector.decide(providerMode: .gemini, geminiSnapshot: foreign, now: now),
+            .geminiUnavailable(.noUsableWindow),
+            "foreign Gemini schema is rejected"
+        )
+        // Collector fault takes precedence over missing snapshot.
+        let signedOut = makeGeminiCollectorState("signed-out")
+        expectEqual(
+            PrimaryUsageSelector.decide(
+                providerMode: .gemini, geminiSnapshot: nil, geminiCollectorState: signedOut, now: now
+            ),
+            .geminiUnavailable(.collectorBlocked(.signedOut)),
+            "signed-out collector named ahead of missing snapshot"
+        )
+        // Outdated CLI is recognised and blocks.
+        expectEqual(makeGeminiCollectorState("cli-outdated").parsedStatus, .cliOutdated, "cli-outdated parsed")
+        expect(makeGeminiCollectorState("cli-outdated").parsedStatus?.blocksCollection == true, "cli-outdated blocks")
+        // Fresh reading survives a broken collector (warning shown underneath).
+        expectEqual(
+            PrimaryUsageSelector.decide(
+                providerMode: .gemini, geminiSnapshot: fresh, geminiCollectorState: signedOut, now: now
+            ),
+            .gemini,
+            "fresh Gemini reading survives broken collector"
+        )
+        // Ended buckets drop their percentage instead of reading 0%.
+        let allEnded = GeminiSnapshot(
+            capturedAt: t - 3600,
+            groups: [
+                GeminiQuotaGroup(
+                    name: "Gemini Models",
+                    buckets: [
+                        GeminiQuotaBucket(id: "gemini-weekly", window: "weekly", used_percentage: 20, resets_at: t - 60),
+                        GeminiQuotaBucket(id: "gemini-5h", window: "5h", used_percentage: 40, resets_at: t - 120)
+                    ]
+                )
+            ]
+        ).droppingEndedWindows(at: now)
+        expect(!allEnded.hasUsableWindow, "all-ended Gemini buckets are not usable")
+        expectEqual(
+            PrimaryUsageSelector.decide(providerMode: .gemini, geminiSnapshot: allEnded, now: now),
+            .geminiUnavailable(.noUsableWindow),
+            "ended Gemini reading is unavailable, not 0%"
+        )
+        // Out-of-range reset (1e19) is blanked cleanly.
+        let absurd = GeminiSnapshot(
+            capturedAt: t - 60,
+            groups: [
+                GeminiQuotaGroup(
+                    name: "Gemini Models",
+                    buckets: [
+                        GeminiQuotaBucket(id: "gemini-5h", window: "5h", used_percentage: 50, resets_at: 1e19)
+                    ]
+                )
+            ]
+        ).droppingEndedWindows(at: now)
+        expect(!absurd.hasUsableWindow, "absurd Gemini reset is blanked")
+
+        // Officially unopened bucket (remaining 100%, epoch-0 -> resets_at nil + unopened true) IS usable at 0%.
+        let unopened = GeminiSnapshot(
+            capturedAt: t - 60,
+            groups: [
+                GeminiQuotaGroup(
+                    name: "Gemini Models",
+                    buckets: [
+                        GeminiQuotaBucket(id: "gemini-weekly", window: "weekly", remaining_fraction: 1, used_percentage: 0, resets_at: nil, unopened: true)
+                    ]
+                )
+            ]
+        )
+        expect(unopened.hasUsableWindow, "officially unopened Gemini bucket is usable")
+        let unopenedComp = MenuComposition.compose(providerMode: .gemini, claudeSnapshot: nil, geminiSnapshot: unopened, now: now)
+        expectEqual(unopenedComp.geminiRing?.used, 0, "unopened bucket draws 0% ring")
+        expect(unopenedComp.geminiRing?.pace == nil, "unopened bucket has no pace tick")
+        expect(texts(unopenedComp.entries).contains("사용 0% · 지금 열린 창 없음"), "unopened bucket says no window open yet")
+
+        // Idle partner group ("Claude and GPT models") is hidden; active partner group appears.
+        expectEqual(fresh.visibleGroups.map(\.name), ["Gemini Models"], "idle partner group is hidden")
+        let activePartner = makeGeminiSnapshot(capturedAt: t - 60, partnerUsed: 35)
+        expectEqual(
+            activePartner.visibleGroups.map(\.name),
+            ["Gemini Models", "Claude and GPT models"],
+            "active partner group appears"
+        )
+    }
+
+    private static func testGeminiRingSelectionAndSettingsCoexistence() {
+        let t = now.timeIntervalSince1970
+        let snap = makeGeminiSnapshot(capturedAt: t - 60, weeklyUsed: 6, fiveUsed: 18)
+
+        let auto = GeminiRingChoice.choose(.auto, in: snap, at: now)
+        expectEqual(auto?.bucketId, "gemini-5h", "auto picks the fuller 5h Gemini bucket")
+        expectEqual(auto?.candidate.used, 18, "at 18%")
+
+        let pinnedWeek = GeminiRingChoice.choose(.pinned("gemini-weekly"), in: snap, at: now)
+        expectEqual(pinnedWeek?.bucketId, "gemini-weekly", "pinned weekly is honoured")
+        expect(pinnedWeek?.fellBackFrom == nil, "no fallback for usable pinned bucket")
+
+        let pinnedMissing = GeminiRingChoice.choose(.pinned("gemini-pro"), in: snap, at: now)
+        expectEqual(pinnedMissing?.bucketId, "gemini-5h", "missing pinned bucket falls back to auto")
+        expectEqual(pinnedMissing?.fellBackFrom, "gemini-pro", "names missing pinned bucket")
+
+        // settings.json stores both Claude's `ring` and Gemini's `geminiRing` without clobbering each other.
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cadence-gemini-settings-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = CadenceSettingsStore(home: home.path)
+        expectEqual(store.loadGeminiRing(), .double, "missing settings reads double")
+        expect(store.saveRing(.pinned(.week)), "save Claude ring")
+        expect(store.saveGeminiRing(.pinned("gemini-weekly")), "save Gemini ring")
+        expectEqual(store.loadRing(), .pinned(.week), "Claude ring survived saving Gemini ring")
+        expectEqual(store.loadGeminiRing(), .pinned("gemini-weekly"), "Gemini ring reads back")
+        expect(store.saveRing(.pinned(.model("Fable"))), "update Claude ring")
+        expectEqual(store.loadGeminiRing(), .pinned("gemini-weekly"), "Gemini ring survived updating Claude ring")
+        expect(store.saveGeminiRing(.double), "save Gemini double ring")
+        expectEqual(store.loadGeminiRing(), .double, "Gemini double ring reads back")
+        expectEqual(store.loadRing(), .pinned(.model("Fable")), "Claude ring survived saving Gemini double ring")
+    }
+
+    private static func testDualModeCompositionAndIndependentFailures() {
+        let t = now.timeIntervalSince1970
+        let claude = makeClaudeSnapshot(
+            capturedAt: t - 60,
+            fiveHour: RLWindow(used_percentage: 22, resets_at: t + 7200),
+            sevenDay: RLWindow(used_percentage: 60, resets_at: t + 2 * 86_400)
+        )
+        let gemini = makeGeminiSnapshot(capturedAt: t - 60, weeklyUsed: 6, fiveUsed: 18)
+
+        let dual = MenuComposition.compose(
+            providerMode: .claudeAndGemini,
+            claudeSnapshot: claude,
+            collectorState: okCollector(at: t - 60),
+            geminiSnapshot: gemini,
+            geminiCollectorState: makeGeminiCollectorState("ok"),
+            ringSetting: .auto,
+            geminiRingSetting: .auto,
+            now: now
+        )
+        if case .dualRings(.ring(let cRing), .ring(let gRing)) = dual.image {
+            expectEqual(cRing.label, "주간 전체", "dual left ring is Claude week")
+            expectEqual(cRing.used, 60, "dual left ring 60%")
+            expectEqual(gRing.label, "5시간", "dual right ring is Gemini 5h")
+            expectEqual(gRing.used, 18, "dual right ring 18%")
+            expect(!cRing.dimmed && !gRing.dimmed, "neither fresh ring is dimmed")
+        } else {
+            expect(false, "dual mode produces .dualRings: got \(dual.image)")
+        }
+        expectEqual(dual.toolTip, "AI Usage · Claude 주간 전체 60% · Gemini 5시간 18%", "dual tooltip names both")
+        expect(dual.previewText.contains("ring: Claude 주간 전체 60% | Gemini 5시간 18%"), "dual preview ring line")
+        expect(dual.previewText.contains("메뉴바 링 (Claude) ▸ "), "dual preview lists Claude ring submenu")
+        expect(dual.previewText.contains("메뉴바 링 (Gemini) ▸ "), "dual preview lists Gemini ring submenu")
+        expectEqual(
+            texts(dual.entries).filter { $0 == "│ 세로선 = 지금 페이스 (여기까지면 딱 맞음)" }.count,
+            1,
+            "pace legend is printed once in dual mode, not duplicated"
+        )
+        expect(!texts(dual.entries).contains("Claude · 전환 보조"), "no secondary Claude block in dual mode")
+
+        // Gemini failing never hides or breaks Claude.
+        let geminiDown = MenuComposition.compose(
+            providerMode: .claudeAndGemini,
+            claudeSnapshot: claude,
+            collectorState: okCollector(at: t - 60),
+            geminiSnapshot: nil,
+            geminiCollectorState: makeGeminiCollectorState("signed-out"),
+            ringSetting: .auto,
+            geminiRingSetting: .auto,
+            now: now
+        )
+        if case .dualRings(.ring(let cRing), .unavailable) = geminiDown.image {
+            expectEqual(cRing.used, 60, "Claude ring stays live while Gemini is unavailable")
+        } else {
+            expect(false, "expected Claude ring + Gemini unavailable, got \(geminiDown.image)")
+        }
+        expectEqual(geminiDown.toolTip, "AI Usage · Claude 주간 전체 60% · Gemini 확인 불가", "tooltip names Gemini unavailable")
+        expect(geminiDown.previewText.contains("ring: Claude 주간 전체 60% | Gemini ?"), "preview shows ? on Gemini slot")
+        expect(texts(geminiDown.entries).contains("터미널 agy 로그아웃 — `agy` 실행 후 로그인 필요"), "Gemini error named in dropdown")
+
+        // Stale Gemini dims only the Gemini ring and annotates only Gemini in the tooltip.
+        let geminiStale = MenuComposition.compose(
+            providerMode: .claudeAndGemini,
+            claudeSnapshot: claude,
+            geminiSnapshot: makeGeminiSnapshot(capturedAt: t - 20 * 60, weeklyUsed: 6, fiveUsed: 18),
+            ringSetting: .auto,
+            geminiRingSetting: .auto,
+            now: now
+        )
+        if case .dualRings(.ring(let cRing), .ring(let gRing)) = geminiStale.image {
+            expect(!cRing.dimmed, "fresh Claude ring stays bright")
+            expect(gRing.dimmed, "stale Gemini ring is dimmed")
+        } else {
+            expect(false, "expected both rings in stale test, got \(geminiStale.image)")
+        }
+        expectEqual(
+            geminiStale.toolTip,
+            "AI Usage · Claude 주간 전체 60% · Gemini 5시간 18% (갱신 멈춤)",
+            "tooltip marks only stale Gemini"
+        )
+    }
+
+    private static func testConcentricDoubleRings() throws {
+        let t = now.timeIntervalSince1970
+
+        // 1) Claude Ultra (weekly + Fable, no 5h): outer = weekly, inner = Fable.
+        let absent = try absentSnapshot()
+        let ultraComp = MenuComposition.compose(
+            providerMode: .claude,
+            claudeSnapshot: absent,
+            collectorState: okCollector(at: 1_794_875_663),
+            now: realNow
+        )
+        if case .claudeConcentric(let ring) = ultraComp.image {
+            expectEqual(ring.outer.candidate?.label, "주간 전체", "Ultra outer is weekly")
+            expectEqual(ring.outer.candidate?.used, 60, "Ultra outer 60%")
+            expectEqual(ring.inner.candidate?.label, "Fable 주간", "Ultra inner is Fable")
+            expectEqual(ring.inner.candidate?.used, 91, "Ultra inner 91%")
+            expect(!ring.dimmed, "fresh Ultra concentric ring is not dimmed")
+        } else {
+            expect(false, "expected .claudeConcentric for Ultra, got \(ultraComp.image)")
+        }
+        expect(texts(ultraComp.entries).contains("주간 전체 (7일) · 겉 링"), "Ultra marks weekly outer")
+        expect(texts(ultraComp.entries).contains("Fable 주간 · 안 링"), "Ultra marks Fable inner")
+        expectEqual(ultraComp.toolTip, "AI Usage · Claude · 겉 주간 전체 60% · 안 Fable 주간 91%", "Ultra concentric tooltip")
+
+        // 2) Claude with multiple model buckets + 5h: inner picks highest-used model bucket over 5h.
+        let multiBucket = Snapshot(
+            capturedAt: t - 60,
+            fiveHour: RLWindow(used_percentage: 80, resets_at: t + 7200),
+            sevenDay: RLWindow(used_percentage: 40, resets_at: t + 2 * 86_400),
+            sevenDayOpus: nil, sevenDaySonnet: nil,
+            modelWindows: [
+                "Opus": RLWindow(used_percentage: 30, resets_at: t + 2 * 86_400),
+                "Fable": RLWindow(used_percentage: 65, resets_at: t + 86_400)
+            ],
+            model: nil, source: "usage-poll"
+        )
+        let multiComp = MenuComposition.compose(providerMode: .claude, claudeSnapshot: multiBucket, now: now)
+        if case .claudeConcentric(let ring) = multiComp.image {
+            expectEqual(ring.outer.candidate?.label, "주간 전체", "multi outer is weekly")
+            expectEqual(ring.inner.candidate?.label, "Fable 주간", "multi inner picks tightest model bucket ahead of 5h")
+            expect(abs((ring.outer.candidate?.pace ?? -1) - 5.0 / 7) < 1e-9, "outer tick uses week's own reset (5/7)")
+            expect(abs((ring.inner.candidate?.pace ?? -1) - 6.0 / 7) < 1e-9, "inner tick uses Fable's own reset (6/7)")
+        } else {
+            expect(false, "expected .claudeConcentric for multiBucket, got \(multiComp.image)")
+        }
+        expectEqual(multiComp.toolTip, "AI Usage · Claude · 겉 주간 전체 40% · 안 Fable 주간 65% · 5h 80%", "multi tooltip keeps 5h")
+
+        // 3) Claude Pro (weekly + 5h, no model buckets): outer = weekly, inner = 5h.
+        let pro = Snapshot(
+            capturedAt: t - 60,
+            fiveHour: RLWindow(used_percentage: 22, resets_at: t + 7200),
+            sevenDay: RLWindow(used_percentage: 15, resets_at: t + 3 * 86_400),
+            sevenDayOpus: nil, sevenDaySonnet: nil, modelWindows: nil, model: nil, source: "usage-poll"
+        )
+        let proComp = MenuComposition.compose(providerMode: .claude, claudeSnapshot: pro, now: now)
+        if case .claudeConcentric(let ring) = proComp.image {
+            expectEqual(ring.outer.candidate?.label, "주간 전체", "Pro outer is weekly")
+            expectEqual(ring.inner.candidate?.label, "5시간", "Pro inner falls back to 5h")
+            expectEqual(ring.inner.candidate?.pace, 0.6, "Pro inner pace is 5h elapsed")
+        } else {
+            expect(false, "expected .claudeConcentric for Pro, got \(proComp.image)")
+        }
+        expect(texts(proComp.entries).contains("주간 전체 (7일) · 겉 링"), "Pro marks weekly outer")
+        expect(texts(proComp.entries).contains("5시간 · 안 링"), "Pro marks 5h inner")
+
+        // 4) Claude Pro between 5h windows (ended 5h): outer = weekly, inner = .missing (dashed, never 0%).
+        let proIdleFive = Snapshot(
+            capturedAt: t - 30,
+            fiveHour: RLWindow(used_percentage: 45, resets_at: t - 600),
+            sevenDay: RLWindow(used_percentage: 50, resets_at: t + 3 * 86_400),
+            sevenDayOpus: nil, sevenDaySonnet: nil, modelWindows: nil, model: nil, source: "usage-poll"
+        )
+        let proIdleComp = MenuComposition.compose(providerMode: .claude, claudeSnapshot: proIdleFive, now: now)
+        if case .claudeConcentric(let ring) = proIdleComp.image {
+            expectEqual(ring.outer.candidate?.label, "주간 전체", "Pro idle 5h keeps outer weekly")
+            expectEqual(ring.inner, .missing, "ended 5h is .missing (dashed), never fake 0%")
+        } else {
+            expect(false, "expected .claudeConcentric with missing inner, got \(proIdleComp.image)")
+        }
+        expect(proIdleComp.previewText.contains("ring: 겉 주간 전체 50% / 안 ?"), "preview names missing inner as ?")
+
+        // 5) Claude blanked weekly + usable Fable: outer = .missing (dashed), inner = Fable.
+        let blankWeek = Snapshot(
+            capturedAt: t - 60,
+            fiveHour: nil,
+            sevenDay: RLWindow(used_percentage: nil, resets_at: t + 2 * 86_400),
+            sevenDayOpus: nil, sevenDaySonnet: nil,
+            modelWindows: ["Fable": RLWindow(used_percentage: 91, resets_at: t + 2 * 86_400)],
+            model: nil, fiveHourAbsentSince: t - 86_400, source: "usage-poll"
+        )
+        let blankWeekComp = MenuComposition.compose(providerMode: .claude, claudeSnapshot: blankWeek, now: now)
+        if case .claudeConcentric(let ring) = blankWeekComp.image {
+            expectEqual(ring.outer, .missing, "blanked weekly with future reset is .missing outer")
+            expectEqual(ring.inner.candidate?.label, "Fable 주간", "inner stays live Fable")
+        } else {
+            expect(false, "expected .claudeConcentric with missing outer, got \(blankWeekComp.image)")
+        }
+        expect(blankWeekComp.previewText.contains("ring: 겉 ? / 안 Fable 주간 91%"), "preview names missing outer as ?")
+
+        // 6) Claude single-limit account (weekly only, no 5h limit, retired bucket hidden): collapses cleanly to .single.
+        let weeklyOnly = Snapshot(
+            capturedAt: t - 60,
+            fiveHour: nil,
+            sevenDay: RLWindow(used_percentage: 40, resets_at: t + 2 * 86_400),
+            sevenDayOpus: nil, sevenDaySonnet: nil,
+            modelWindows: ["Retired": RLWindow(used_percentage: 30, resets_at: t - 7200)],
+            model: nil, fiveHourAbsentSince: t - 86_400, source: "usage-poll"
+        )
+        let weeklyOnlyComp = MenuComposition.compose(providerMode: .claude, claudeSnapshot: weeklyOnly, now: now)
+        expectEqual(weeklyOnlyComp.ring?.window, .week, "single-limit account collapses cleanly to single ring")
+        expect(texts(weeklyOnlyComp.entries).contains("주간 전체 (7일) · 링"), "single-limit header uses · 링")
+
+        // 7) Gemini concentric: weekly outer, 5h inner (both active, unopened 0%, and expired inner).
+        let geminiActive = makeGeminiSnapshot(capturedAt: t - 60, weeklyUsed: 52, fiveUsed: 3)
+        let geminiComp = MenuComposition.compose(providerMode: .gemini, claudeSnapshot: nil, geminiSnapshot: geminiActive, now: now)
+        if case .geminiConcentric(let ring) = geminiComp.image {
+            expectEqual(ring.outer.candidate?.label, "주간 전체", "Gemini outer is weekly")
+            expectEqual(ring.outer.candidate?.used, 52, "Gemini outer 52%")
+            expectEqual(ring.inner.candidate?.label, "5시간", "Gemini inner is 5h")
+            expectEqual(ring.inner.candidate?.used, 3, "Gemini inner 3%")
+        } else {
+            expect(false, "expected .geminiConcentric, got \(geminiComp.image)")
+        }
+        expect(texts(geminiComp.entries).contains("주간 전체 (7일) · 겉 링"), "Gemini marks weekly outer")
+        expect(texts(geminiComp.entries).contains("5시간 · 안 링"), "Gemini marks 5h inner")
+        expectEqual(geminiComp.toolTip, "AI Usage · Gemini · 겉 주간 전체 52% · 안 5시간 3%", "Gemini concentric tooltip")
+
+        // Unopened 5h inner (0%, pace nil -> faint track only, no tick).
+        let geminiUnopenedFive = GeminiSnapshot(
+            capturedAt: t - 60,
+            groups: [
+                GeminiQuotaGroup(
+                    name: "Gemini Models",
+                    buckets: [
+                        GeminiQuotaBucket(id: "gemini-weekly", window: "weekly", remaining_fraction: 0.49, used_percentage: 51, resets_at: t + 5 * 86_400, unopened: false),
+                        GeminiQuotaBucket(id: "gemini-5h", window: "5h", remaining_fraction: 1.0, used_percentage: 0, resets_at: nil, unopened: true)
+                    ]
+                )
+            ]
+        )
+        let geminiUnopenedComp = MenuComposition.compose(providerMode: .gemini, claudeSnapshot: nil, geminiSnapshot: geminiUnopenedFive, now: now)
+        if case .geminiConcentric(let ring) = geminiUnopenedComp.image {
+            expectEqual(ring.outer.candidate?.used, 51, "unopened 5h: outer stays 51%")
+            expectEqual(ring.inner.candidate?.used, 0, "unopened 5h: inner is official 0%")
+            expect(ring.inner.candidate?.pace == nil, "unopened 5h: inner has no pace tick")
+        } else {
+            expect(false, "expected .geminiConcentric for unopened 5h, got \(geminiUnopenedComp.image)")
+        }
+
+        // Expired 5h inner -> .missing (dashed inner track).
+        let geminiExpiredFive = GeminiSnapshot(
+            capturedAt: t - 3600,
+            groups: [
+                GeminiQuotaGroup(
+                    name: "Gemini Models",
+                    buckets: [
+                        GeminiQuotaBucket(id: "gemini-weekly", window: "weekly", remaining_fraction: 0.49, used_percentage: 51, resets_at: t + 5 * 86_400, unopened: false),
+                        GeminiQuotaBucket(id: "gemini-5h", window: "5h", remaining_fraction: 0.5, used_percentage: 50, resets_at: t - 120, unopened: false)
+                    ]
+                )
+            ]
+        )
+        let geminiExpiredComp = MenuComposition.compose(providerMode: .gemini, claudeSnapshot: nil, geminiSnapshot: geminiExpiredFive, now: now)
+        if case .geminiConcentric(let ring) = geminiExpiredComp.image {
+            expectEqual(ring.outer.candidate?.used, 51, "expired 5h: outer stays 51%")
+            expectEqual(ring.inner, .missing, "expired 5h: inner is .missing (dashed)")
+        } else {
+            expect(false, "expected .geminiConcentric for expired 5h, got \(geminiExpiredComp.image)")
+        }
+
+        // 8) Dual-provider mode (claude,gemini) defaults to concentric on both sides and supports mixing.
+        let dualConcentric = MenuComposition.compose(
+            providerMode: .claudeAndGemini,
+            claudeSnapshot: Snapshot(
+                capturedAt: t - 60, fiveHour: nil,
+                sevenDay: RLWindow(used_percentage: 79, resets_at: t + 2 * 86_400),
+                sevenDayOpus: nil, sevenDaySonnet: nil,
+                modelWindows: ["Fable": RLWindow(used_percentage: 100, resets_at: t + 2 * 86_400)],
+                model: nil, fiveHourAbsentSince: t - 86_400, source: "usage-poll"
+            ),
+            geminiSnapshot: makeGeminiSnapshot(capturedAt: t - 60, weeklyUsed: 51, fiveUsed: 3),
+            now: now
+        )
+        if case .dualRings(.concentric(let cRing), .concentric(let gRing)) = dualConcentric.image {
+            expectEqual(cRing.outer.candidate?.used, 79, "dual concentric Claude outer 79%")
+            expectEqual(cRing.inner.candidate?.used, 100, "dual concentric Claude inner Fable 100%")
+            expectEqual(gRing.outer.candidate?.used, 51, "dual concentric Gemini outer 51%")
+            expectEqual(gRing.inner.candidate?.used, 3, "dual concentric Gemini inner 5h 3%")
+        } else {
+            expect(false, "expected concentric on both dual slots, got \(dualConcentric.image)")
+        }
+        expectEqual(
+            dualConcentric.toolTip,
+            "AI Usage · Claude 주간 전체 79% / Fable 주간 100% · Gemini 주간 전체 51% / 5시간 3%",
+            "dual concentric tooltip"
+        )
+        expect(
+            dualConcentric.previewText.contains("ring: Claude 겉 주간 전체 79% / 안 Fable 주간 100% | Gemini 겉 주간 전체 51% / 안 5시간 3%"),
+            "dual concentric preview ring line: \(dualConcentric.previewText)"
+        )
+
+        // Mixed: Claude concentric + Gemini single pinned.
+        let mixed = MenuComposition.compose(
+            providerMode: .claudeAndGemini,
+            claudeSnapshot: pro,
+            geminiSnapshot: geminiActive,
+            ringSetting: .double,
+            geminiRingSetting: .pinned("gemini-5h"),
+            now: now
+        )
+        if case .dualRings(.concentric, .ring(let gRing)) = mixed.image {
+            expectEqual(gRing.label, "5시간", "mixed dual mode honours per-provider single pin")
+        } else {
+            expect(false, "expected concentric Claude + single Gemini, got \(mixed.image)")
+        }
+    }
+
+    private static func makeGeminiSnapshot(
+        capturedAt: Double?,
+        weeklyUsed: Double = 6,
+        fiveUsed: Double = 18,
+        partnerUsed: Double? = nil
+    ) -> GeminiSnapshot {
+        let t = now.timeIntervalSince1970
+        let partnerBuckets: [GeminiQuotaBucket]
+        if let partnerUsed {
+            partnerBuckets = [
+                GeminiQuotaBucket(
+                    id: "3p-5h", name: "Five Hour Limit Remaining", window: "5h",
+                    remaining_fraction: (100 - partnerUsed) / 100, used_percentage: partnerUsed,
+                    resets_at: t + 3 * 3600, unopened: false, disabled: false
+                )
+            ]
+        } else {
+            partnerBuckets = [
+                GeminiQuotaBucket(
+                    id: "3p-weekly", name: "Weekly Limit Remaining", window: "weekly",
+                    remaining_fraction: 1, used_percentage: 0, resets_at: nil, unopened: true, disabled: false
+                ),
+                GeminiQuotaBucket(
+                    id: "3p-5h", name: "Five Hour Limit Remaining", window: "5h",
+                    remaining_fraction: 1, used_percentage: 0, resets_at: nil, unopened: true, disabled: false
+                )
+            ]
+        }
+        return GeminiSnapshot(
+            capturedAt: capturedAt,
+            groups: [
+                GeminiQuotaGroup(
+                    name: "Gemini Models",
+                    buckets: [
+                        GeminiQuotaBucket(
+                            id: "gemini-weekly", name: "Weekly Limit Remaining", window: "weekly",
+                            remaining_fraction: (100 - weeklyUsed) / 100, used_percentage: weeklyUsed,
+                            resets_at: t + 5 * 86_400, unopened: false, disabled: false
+                        ),
+                        GeminiQuotaBucket(
+                            id: "gemini-5h", name: "Five Hour Limit Remaining", window: "5h",
+                            remaining_fraction: (100 - fiveUsed) / 100, used_percentage: fiveUsed,
+                            resets_at: t + 4 * 3600, unopened: false, disabled: false
+                        )
+                    ]
+                ),
+                GeminiQuotaGroup(name: "Claude and GPT models", buckets: partnerBuckets)
+            ]
+        )
+    }
+
+    private static func makeGeminiCollectorState(_ status: String) -> GeminiCollectorState {
+        GeminiCollectorState(
+            schema: "gemini-collector-state.v1",
+            status: status,
+            capturedAt: now.timeIntervalSince1970,
+            detail: nil
+        )
     }
 
     private static func decideClaude(

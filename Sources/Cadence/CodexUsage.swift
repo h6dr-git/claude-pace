@@ -9,7 +9,7 @@ final class CodexSnapshotStore {
 
     private init() {
         url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/ClaudePace/codex-snapshot.json")
+            .appendingPathComponent("Library/Application Support/Cadence/codex-snapshot.json")
     }
 
     func load() -> CodexUsageSnapshot? {
@@ -23,7 +23,7 @@ final class CodexSnapshotStore {
 final class CodexUsagePoller {
     static let shared = CodexUsagePoller()
 
-    private let queue = DispatchQueue(label: "ClaudePace.CodexUsagePoller")
+    private let queue = DispatchQueue(label: "Cadence.CodexUsagePoller")
     private var lastAttempt = Date.distantPast
     private var running = false
 

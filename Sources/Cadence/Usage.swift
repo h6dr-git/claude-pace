@@ -8,7 +8,7 @@ final class SnapshotStore {
     static let shared = SnapshotStore()
     let url: URL
     init(url: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/ClaudePace/snapshot.json")) {
+        .appendingPathComponent("Library/Application Support/Cadence/snapshot.json")) {
         self.url = url
     }
     /// The stored reading as it stands now: windows whose reset has passed
@@ -88,9 +88,29 @@ struct UsageView {
     var toolTip: String {
         guard let snapshot else { return "AI Usage · Claude 조회 대기" }
         var parts: [String] = []
-        if let ring { parts.append("링 \(ring.window.label) \(pct(ring.candidate.used))") }
-        if let w = week, ring?.window != .week { parts.append("주 \(pct(w.used))") }
-        if let f = five, ring?.window != .five { parts.append("5h \(pct(f.used))") }
+        if let ring {
+            switch ring.display {
+            case .single(let c):
+                parts.append("링 \(c.window.label) \(pct(c.used))")
+            case .concentric(let outer, let inner):
+                let outerText = outer.candidate.map { "\($0.window.label) \(pct($0.used))" } ?? "?"
+                let innerText = inner.candidate.map { "\($0.window.label) \(pct($0.used))" } ?? "?"
+                parts.append("겉 \(outerText)")
+                parts.append("안 \(innerText)")
+            }
+        }
+        let shownInRing: (RingWindow) -> Bool = { window in
+            guard let ring else { return false }
+            switch ring.display {
+            case .single(let c):
+                return c.window.matches(window)
+            case .concentric(let outer, let inner):
+                return outer.candidate?.window.matches(window) == true
+                    || inner.candidate?.window.matches(window) == true
+            }
+        }
+        if let w = week, !shownInRing(.week) { parts.append("주 \(pct(w.used))") }
+        if let f = five, !shownInRing(.five) { parts.append("5h \(pct(f.used))") }
         guard !parts.isEmpty else { return "AI Usage · Claude 한도 미확인" }
         var tip = "AI Usage · Claude · " + parts.joined(separator: " · ")
         if let m = snapshot.displayedModel { tip += " · \(m)" }
@@ -214,7 +234,7 @@ struct UsageView {
     /// has returned, a little after `/usage` looked.
     static let captureAfterOutputSlack: TimeInterval = 120
 
-    private static func printedBeforeReset(_ endedAt: Double, capturedAt: Double?) -> Bool {
+    static func printedBeforeReset(_ endedAt: Double, capturedAt: Double?) -> Bool {
         guard let capturedAt, capturedAt.isFinite else { return false }
         return capturedAt - endedAt < captureAfterOutputSlack
     }
@@ -233,10 +253,10 @@ struct UsageView {
         return abs(week.resetsAt.timeIntervalSince1970 - resetsAt) < 60
     }
 
-    /// `base`, marked when the menu-bar ring shows this window.
+    /// `base`, marked when the menu-bar ring shows this window (" · 링", " · 겉 링", or " · 안 링").
     private func title(_ base: String, _ window: RingWindow) -> String {
-        guard let ring, ring.window.matches(window) else { return base }
-        return base + " · 링"
+        guard let suffix = ring?.headerSuffix(for: window) else { return base }
+        return base + suffix
     }
 
     /// Why the latest poll left the 5-hour window without a number, when it
@@ -248,6 +268,10 @@ struct UsageView {
     /// 5 hours since a poll printed the line. The collector clears the
     /// percentage of such a window.
     private func fiveHourWithoutNumberLine(_ snapshot: Snapshot) -> String? {
+        UsageView.fiveHourWithoutNumberLine(snapshot, at: now)
+    }
+
+    static func fiveHourWithoutNumberLine(_ snapshot: Snapshot, at now: Date) -> String? {
         guard snapshot.source == "usage-poll", let window = snapshot.fiveHour else { return nil }
         if snapshot.latestPollPrintedSessionLine {
             let printed = snapshot.storedFiveHour ?? window
@@ -348,14 +372,23 @@ enum FreshnessPresentation {
         numbersShown: Bool,
         now: Date = Date()
     ) -> [MenuEntry] {
+        entries(capturedAt: snapshot?.capturedAt, poll: poll, numbersShown: numbersShown, now: now)
+    }
+
+    static func entries(
+        capturedAt: Double?,
+        poll: ClaudePollStatus,
+        numbersShown: Bool,
+        now: Date = Date()
+    ) -> [MenuEntry] {
         if let running = poll.runningFor, running > ClaudePollStatus.stuckAfter {
             return [
                 .header("⚠ 조회가 멈춤"),
                 .line("조회 하나가 \(dur(running))째 끝나지 않음 — 앱을 다시 시작해 주세요")
             ]
         }
-        guard case .stale(let age) = SnapshotFreshness.of(snapshot, at: now),
-              let capturedAt = snapshot?.capturedAt else { return [] }
+        guard case .stale(let age) = SnapshotFreshness.of(capturedAt: capturedAt, at: now),
+              let capturedAt else { return [] }
         let when = "\(dur(age)) 전(\(clock(Date(timeIntervalSince1970: capturedAt))))"
         if poll.runningFor != nil {
             return [

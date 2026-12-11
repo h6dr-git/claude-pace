@@ -1,16 +1,17 @@
 import Foundation
 
-/// `ClaudePace <command>`: every former script as a subcommand of the app's
+/// `Cadence <command>`: every former script as a subcommand of the app's
 /// own executable, with the same arguments, environment variables, output and
-/// exit codes. Run with no command, ClaudePace is the menu bar app.
+/// exit codes. Run with no command, Cadence is the menu bar app.
 enum CommandLineTool {
     static let usage = """
-    usage: ClaudePace [command] [arguments]
+    usage: Cadence [command] [arguments]
 
-    With no command, ClaudePace runs as the menu bar app.
+    With no command, Cadence runs as the menu bar app.
 
       statusline                          Claude Code statusLine command (JSON on stdin)
       poll-usage                          read limits via `claude -p "/usage"`
+      poll-gemini-usage                   read limits via `agy usage --json`
       poll-codex-usage                    read limits via `codex app-server`
       ingest-codex-sessions               add ~/.codex/sessions token usage to the ledger
       ingest-claude-sessions              add ~/.claude/projects token usage to the ledger
@@ -22,7 +23,7 @@ enum CommandLineTool {
       menu-preview                        print the menu as text (reads only: no poll, no writes)
     """
 
-    /// The exit status, or nil when ClaudePace should start as the menu bar
+    /// The exit status, or nil when Cadence should start as the menu bar
     /// app: no arguments, or only what macOS and AppKit add at launch
     /// (`-psn_…`, `-NSDocumentRevisionsDebugMode YES`, `-AppleLanguages …`).
     /// Anything else that is not a command is a usage error (64) — a mistyped
@@ -51,6 +52,14 @@ enum CommandLineTool {
                 claudeBin: Shell.setting(environment, "CLAUDE_BIN")
             )
             return ClaudeUsageCollector.poll(context, io: .console)
+
+        case "poll-gemini-usage":
+            let context = GeminiUsageCollector.Context(
+                home: home,
+                environment: environment,
+                agyBin: Shell.setting(environment, "AGY_BIN")
+            )
+            return GeminiUsageCollector.poll(context, io: .console)
 
         case "poll-codex-usage":
             let searchPath = environment["PATH"]
@@ -103,7 +112,7 @@ enum CommandLineTool {
             return 0
 
         default:
-            CommandIO.console.err("ClaudePace: unknown command: \(command)\n\n\(usage)")
+            CommandIO.console.err("Cadence: unknown command: \(command)\n\n\(usage)")
             return 64
         }
     }

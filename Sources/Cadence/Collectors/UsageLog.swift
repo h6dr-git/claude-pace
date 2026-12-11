@@ -6,15 +6,18 @@ import Foundation
 struct AppPaths {
     let home: String
 
-    var appDir: String { home + "/Library/Application Support/ClaudePace" }
+    var appDir: String { home + "/Library/Application Support/Cadence" }
     var snapshot: String { appDir + "/snapshot.json" }
     var collectorState: String { appDir + "/claude-collector-state.json" }
     var usageRaw: String { appDir + "/.usage-raw.txt" }
+    var geminiSnapshot: String { appDir + "/gemini-snapshot.json" }
+    var geminiCollectorState: String { appDir + "/gemini-collector-state.json" }
+    var geminiUsageRaw: String { appDir + "/.gemini-usage-raw.json" }
     var codexSnapshot: String { appDir + "/codex-snapshot.json" }
     var usageLog: String { appDir + "/usage-log.jsonl" }
     var historySummary: String { appDir + "/usage-history-summary.json" }
     var debugDir: String { appDir + "/.debug" }
-    var scratch: String { home + "/.claudepace/cwd" }
+    var scratch: String { home + "/.cadence/cwd" }
 }
 
 /// The files that sit next to a usage ledger.

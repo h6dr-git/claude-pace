@@ -44,7 +44,7 @@ final class UsageHistoryStore {
 
     private let home: String
     private let summaryURL: URL
-    private let queue = DispatchQueue(label: "ClaudePace.UsageHistory")
+    private let queue = DispatchQueue(label: "Cadence.UsageHistory")
     private var lastIngest = Date.distantPast
     private var ingestRunning = false
     /// What the summary file on disk was built from (see rebuildSummary).

@@ -3,9 +3,9 @@
 set -u
 
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
-bin="${CLAUDE_PACE_BIN:-$repo_dir/.build/release/ClaudePace}"
-[ -x "$bin" ] || { echo "build first: swift build -c release (or set CLAUDE_PACE_BIN)" >&2; exit 1; }
-test_root="${1:-$(mktemp -d "${TMPDIR:-/tmp}/claudepace-rotation-test.XXXXXX")}"
+bin="${CADENCE_BIN:-${CLAUDE_PACE_BIN:-$repo_dir/.build/release/Cadence}}"
+[ -x "$bin" ] || { echo "build first: swift build -c release (or set CADENCE_BIN)" >&2; exit 1; }
+test_root="${1:-$(mktemp -d "${TMPDIR:-/tmp}/cadence-rotation-test.XXXXXX")}"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -20,7 +20,7 @@ assert_eq() {
 }
 
 fixture_home="$test_root/home"
-fixture_app="$fixture_home/Library/Application Support/ClaudePace"
+fixture_app="$fixture_home/Library/Application Support/Cadence"
 fixture_log="$fixture_app/usage-log.jsonl"
 mkdir -p "$fixture_app"
 
@@ -75,7 +75,7 @@ assert_eq "60" "$(printf '%s\n' "$daily" | jq -r '.days[0].observedDelta.total_t
 # Month-boundary rotation uses the period marker and preserves the prior period
 # in its segment name even when the size threshold is not reached.
 month_home="$test_root/month-home"
-month_app="$month_home/Library/Application Support/ClaudePace"
+month_app="$month_home/Library/Application Support/Cadence"
 month_log="$month_app/usage-log.jsonl"
 mkdir -p "$month_app"
 printf '%s\n' '{"schema":"usage.v1","source":"claude-statusline","event_id":"m1","timestamp":"2026-07-31T14:59:00Z"}' > "$month_log"
@@ -87,7 +87,7 @@ HOME="$month_home" USAGE_LOG_MAX_BYTES=999999 USAGE_LOG_CURRENT_PERIOD=2026-08 \
 # The 60-second Codex adapter performs automatic checks before and after its
 # batch, while keeping every source event available for retry under the lock.
 ingest_home="$test_root/ingest-home"
-ingest_app="$ingest_home/Library/Application Support/ClaudePace"
+ingest_app="$ingest_home/Library/Application Support/Cadence"
 sessions_dir="$ingest_home/sessions"
 mkdir -p "$ingest_app" "$sessions_dir"
 printf '%s\n' '{"schema":"usage.v1","source":"claude-statusline","event_id":"seed","timestamp":"2026-08-10T01:00:00Z"}' > "$ingest_app/usage-log.jsonl"
@@ -101,7 +101,7 @@ assert_eq "2" "$(find "$ingest_app/archive" -type f -name 'usage-log-*.jsonl' | 
 
 # Invalid JSON is retained in place and rotation is refused.
 invalid_home="$test_root/invalid-home"
-invalid_app="$invalid_home/Library/Application Support/ClaudePace"
+invalid_app="$invalid_home/Library/Application Support/Cadence"
 invalid_log="$invalid_app/usage-log.jsonl"
 mkdir -p "$invalid_app"
 printf '%s\n' '{"source":"codex-session"}' 'not-json' > "$invalid_log"

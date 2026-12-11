@@ -1,14 +1,14 @@
 #!/bin/bash
-# Command-line routing of the ClaudePace executable. A command runs and exits;
+# Command-line routing of the Cadence executable. A command runs and exits;
 # anything that is not a command must exit with a usage error (64) instead of
 # starting another menu bar app — a mistyped statusLine command would otherwise
 # spawn one on every render.
 set -uo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-bin="${CLAUDE_PACE_BIN:-$repo_dir/.build/release/ClaudePace}"
-[ -x "$bin" ] || { echo "build first: swift build -c release (or set CLAUDE_PACE_BIN)" >&2; exit 1; }
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/claudepace-cli-test.XXXXXX")"
+bin="${CADENCE_BIN:-${CLAUDE_PACE_BIN:-$repo_dir/.build/release/Cadence}}"
+[ -x "$bin" ] || { echo "build first: swift build -c release (or set CADENCE_BIN)" >&2; exit 1; }
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/cadence-cli-test.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/home"
 
@@ -49,8 +49,9 @@ done
 run_bounded 10 help
 status=$?
 [ "$status" -eq 0 ] || fail "help exited $status"
-grep -q '^usage: ClaudePace' "$scratch/out" || fail "help: no usage text on stdout"
+grep -q '^usage: Cadence' "$scratch/out" || fail "help: no usage text on stdout"
 grep -q '^  menu-preview ' "$scratch/out" || fail "help: menu-preview not listed"
+grep -q '^  poll-gemini-usage ' "$scratch/out" || fail "help: poll-gemini-usage not listed"
 
 # menu-preview only reads: it prints the menu and exits, and the empty HOME
 # stays empty.

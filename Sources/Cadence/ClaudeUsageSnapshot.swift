@@ -264,7 +264,11 @@ enum SnapshotFreshness: Equatable {
     static let staleAfter: TimeInterval = 10 * 60
 
     static func of(_ snapshot: Snapshot?, at now: Date = Date()) -> SnapshotFreshness {
-        guard let capturedAt = snapshot?.capturedAt, capturedAt.isFinite else { return .unknown }
+        of(capturedAt: snapshot?.capturedAt, at: now)
+    }
+
+    static func of(capturedAt: Double?, at now: Date = Date()) -> SnapshotFreshness {
+        guard let capturedAt, capturedAt.isFinite else { return .unknown }
         let age = now.timeIntervalSince1970 - capturedAt
         return age > staleAfter ? .stale(age: age) : .fresh
     }
@@ -347,7 +351,7 @@ final class ClaudeCollectorStateStore {
     let url: URL
 
     init(url: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/ClaudePace/claude-collector-state.json")) {
+        .appendingPathComponent("Library/Application Support/Cadence/claude-collector-state.json")) {
         self.url = url
     }
 

@@ -14,12 +14,18 @@ import os
 import re
 import sys
 
-# The statusLine debug dump moved from the repository checkout into the app's
-# own folder; compare it at its new path.
+# The app renamed from ClaudePace to Cadence, and the statusLine debug dump
+# moved from the repository checkout into the app's own folder; compare legacy
+# paths at their current locations.
 MOVED = {
     "Developer/claude-pace/.debug/last-input.json":
-        "Library/Application Support/ClaudePace/.debug/last-input.json",
+        "Library/Application Support/Cadence/.debug/last-input.json",
 }
+
+MOVED_PREFIXES = (
+    ("Library/Application Support/ClaudePace/", "Library/Application Support/Cadence/"),
+    (".claudepace/", ".cadence/"),
+)
 
 IGNORED = [re.compile(pattern) for pattern in (
     r"(^|/)_out/[^/]*\.err$",        # stderr wording is not part of the contract
@@ -31,13 +37,22 @@ IGNORED = [re.compile(pattern) for pattern in (
 JSON_OUTPUT = re.compile(r"(^|/)_out/\d+-(history|daily|monthly|segment)-[^/]*\.out$")
 
 
+def canonical_relative(relative):
+    if relative in MOVED:
+        return MOVED[relative]
+    for old_prefix, new_prefix in MOVED_PREFIXES:
+        if relative.startswith(old_prefix):
+            return new_prefix + relative[len(old_prefix):]
+    return relative
+
+
 def files(root):
     found = {}
     for directory, _, names in os.walk(root):
         for name in names:
             path = os.path.join(directory, name)
             relative = os.path.relpath(path, root)
-            found[MOVED.get(relative, relative)] = path
+            found[canonical_relative(relative)] = path
     return found
 
 
@@ -102,6 +117,16 @@ def describe(value):
     return text if len(text) < 1500 else text[:1500] + "…"
 
 
+def normalize_legacy_paths(value):
+    if isinstance(value, str):
+        return value.replace("/Library/Application Support/ClaudePace/", "/Library/Application Support/Cadence/")
+    if isinstance(value, list):
+        return [normalize_legacy_paths(item) for item in value]
+    if isinstance(value, dict):
+        return {k: normalize_legacy_paths(v) for k, v in value.items()}
+    return value
+
+
 def compare_file(relative, legacy_path, new_path):
     if os.path.islink(legacy_path) or os.path.islink(new_path):
         if not (os.path.islink(legacy_path) and os.path.islink(new_path)):
@@ -131,7 +156,7 @@ def compare_file(relative, legacy_path, new_path):
 
     if relative.endswith((".json", ".json.tmp")) or JSON_OUTPUT.search(relative):
         try:
-            a = [normalize(v, relative) for v in parse_stream(legacy.decode("utf-8"))]
+            a = [normalize_legacy_paths(normalize(v, relative)) for v in parse_stream(legacy.decode("utf-8"))]
             b = [normalize(v, relative) for v in parse_stream(new.decode("utf-8"))]
         except ValueError:
             pass
@@ -140,9 +165,11 @@ def compare_file(relative, legacy_path, new_path):
                 return f"\n    legacy {describe(a)}\n    new    {describe(b)}"
             return None
 
-    if relative.endswith(".out") and "-poll-" in relative:
-        legacy = re.sub(rb"capturedAt=\d+", b"capturedAt=<time>", legacy)
-        new = re.sub(rb"capturedAt=\d+", b"capturedAt=<time>", new)
+    if relative.endswith(".out"):
+        legacy = legacy.replace(b"/Library/Application Support/ClaudePace/", b"/Library/Application Support/Cadence/")
+        if "-poll-" in relative:
+            legacy = re.sub(rb"capturedAt=\d+", b"capturedAt=<time>", legacy)
+            new = re.sub(rb"capturedAt=\d+", b"capturedAt=<time>", new)
 
     if legacy != new:
         return f"\n    legacy {legacy[:1500]!r}\n    new    {new[:1500]!r}"

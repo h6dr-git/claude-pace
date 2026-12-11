@@ -1,18 +1,18 @@
 #!/bin/bash
-# `ClaudePace menu-preview`: the menu the app would show, as text, for a
+# `Cadence menu-preview`: the menu the app would show, as text, for a
 # throwaway HOME. Fixture capture and reset times are relative to now, so
 # freshness and resets never flip under the test. The preview must only read:
 # no app, no poll, no file written.
 set -uo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-bin="${CLAUDE_PACE_BIN:-$repo_dir/.build/release/ClaudePace}"
-[ -x "$bin" ] || { echo "build first: swift build -c release (or set CLAUDE_PACE_BIN)" >&2; exit 1; }
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/claudepace-menu-preview-test.XXXXXX")"
+bin="${CADENCE_BIN:-${CLAUDE_PACE_BIN:-$repo_dir/.build/release/Cadence}}"
+[ -x "$bin" ] || { echo "build first: swift build -c release (or set CADENCE_BIN)" >&2; exit 1; }
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/cadence-menu-preview-test.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 
 home="$scratch/home"
-app="$home/Library/Application Support/ClaudePace"
+app="$home/Library/Application Support/Cadence"
 mkdir -p "$app"
 out="$scratch/out"
 err="$scratch/err"
@@ -119,7 +119,7 @@ JSON
   write_state "$captured"
 }
 
-# --- 1) no 5-hour limit: one line instead of the ended-window text, Fable drives the ring
+# --- 1) no 5-hour limit: one line instead of the ended-window text, double ring (week outer + Fable inner)
 write_ultra
 rm -f "$app/settings.json"
 before="$(manifest "$home")"
@@ -127,15 +127,15 @@ mark=$failures
 preview claude
 check_run "ultra"
 line "ultra" "5시간 한도 없는 계정 · 주간 한도만 적용 ($(month_day "$absent_since") 확인)"
-line "ultra" "Fable 주간 · 링"
-line "ultra" "주간 전체 (7일)"
+line "ultra" "주간 전체 (7일) · 겉 링"
+line "ultra" "Fable 주간 · 안 링"
 prefix "ultra" "[■■■■■■■■■□] 사용 91% · 예상 "
 prefix "ultra" "[■■■■■■□□□□] 사용 60% · 예상 "
 prefix "ultra" "남은 40% · 리셋까지 하루 "
 prefix "ultra" "남은 9% · 리셋까지 하루 "
-line "ultra" "메뉴바 링 ▸ ✓자동 (가장 많이 쓴 한도) | 주간 전체 | Fable 주간"
-line "ultra" "ring: Fable 주간 91%"
-prefix "ultra" "tooltip: AI Usage · Claude · 링 Fable 주간 91% · 주 60%"
+line "ultra" "메뉴바 링 ▸ ✓이중 링 (겉: 주간 · 안: 보조) | 자동 (가장 많이 쓴 한도) | 주간 전체 | Fable 주간"
+line "ultra" "ring: 겉 주간 전체 60% / 안 Fable 주간 91%"
+prefix "ultra" "tooltip: AI Usage · Claude · 겉 주간 전체 60% · 안 Fable 주간 91%"
 line "ultra" "1분 전 갱신"
 absent "ultra" "다음 메시지부터"
 absent "ultra" "창 끝남"
@@ -145,7 +145,7 @@ absent "ultra" "모델별 주간"
 absent "ultra" "갱신 멈춤"
 # The note comes once, after the limits that do apply: below the bucket's
 # last line (its planning line), not between the week and the bucket.
-above "ultra" "Fable 주간 · 링" "5시간 한도 없는 계정 · 주간 한도만 적용"
+above "ultra" "Fable 주간 · 안 링" "5시간 한도 없는 계정 · 주간 한도만 적용"
 above "ultra" "남은 9% · 리셋까지 하루 " "5시간 한도 없는 계정 · 주간 한도만 적용"
 [ "$(grep -c '^5시간 한도 없는 계정' "$out")" -eq 1 ] || fail "ultra: the note is not there exactly once"
 tidy "ultra"
@@ -153,7 +153,7 @@ tidy "ultra"
 dump "ultra" "$mark"
 
 # --- 2) a pinned window without a reading falls back to auto, and says so
-printf '{"schema":"claudepace-settings.v1","ring":"five"}\n' > "$app/settings.json"
+printf '{"schema":"cadence-settings.v1","ring":"five"}\n' > "$app/settings.json"
 before="$(manifest "$home")"
 mark=$failures
 preview claude
@@ -161,34 +161,34 @@ check_run "pinned five"
 line "pinned five" "링: 5시간 지금 값 없음 · 자동으로 표시"
 line "pinned five" "ring: Fable 주간 91%"
 line "pinned five" "Fable 주간 · 링"
-line "pinned five" "메뉴바 링 ▸ 자동 (가장 많이 쓴 한도) | 주간 전체 | Fable 주간 | ✓5시간 (지금 값 없음)"
+line "pinned five" "메뉴바 링 ▸ 이중 링 (겉: 주간 · 안: 보조) | 자동 (가장 많이 쓴 한도) | 주간 전체 | Fable 주간 | ✓5시간 (지금 값 없음)"
 [ "$(manifest "$home")" = "$before" ] || fail "pinned five: menu-preview changed files under HOME"
 dump "pinned five" "$mark"
 
 # --- 3) a pinned window with a reading is kept, even below another
-printf '{"schema":"claudepace-settings.v1","ring":"week"}\n' > "$app/settings.json"
+printf '{"schema":"cadence-settings.v1","ring":"week"}\n' > "$app/settings.json"
 mark=$failures
 preview claude
 check_run "pinned week"
 line "pinned week" "주간 전체 (7일) · 링"
 line "pinned week" "Fable 주간"
 line "pinned week" "ring: 주간 전체 60%"
-line "pinned week" "메뉴바 링 ▸ 자동 (가장 많이 쓴 한도) | ✓주간 전체 | Fable 주간"
+line "pinned week" "메뉴바 링 ▸ 이중 링 (겉: 주간 · 안: 보조) | 자동 (가장 많이 쓴 한도) | ✓주간 전체 | Fable 주간"
 prefix "pinned week" "tooltip: AI Usage · Claude · 링 주간 전체 60%"
 absent "pinned week" "링: "
 dump "pinned week" "$mark"
 
-# --- 4) an unreadable settings file means auto
+# --- 4) an unreadable settings file means double ring (default)
 printf '{not json' > "$app/settings.json"
 mark=$failures
 preview claude
 check_run "garbage settings"
-line "garbage settings" "ring: Fable 주간 91%"
+line "garbage settings" "ring: 겉 주간 전체 60% / 안 Fable 주간 91%"
 absent "garbage settings" "링: "
 dump "garbage settings" "$mark"
 rm -f "$app/settings.json"
 
-# --- 5) a Pro-style account keeps its 5-hour window
+# --- 5) a Pro-style account keeps its 5-hour window (inner ring under default double)
 five_reset=$((now + 9000))
 cat > "$app/snapshot.json" <<JSON
 {"capturedAt": $captured, "fiveHour": {"used_percentage": 22, "resets_at": $five_reset},
@@ -198,18 +198,19 @@ JSON
 mark=$failures
 preview claude
 check_run "pro"
-line "pro" "5시간 · 링"
+line "pro" "주간 전체 (7일) · 겉 링"
+line "pro" "5시간 · 안 링"
 line "pro" "[■■□□□□□□□□] 사용 22%"
 prefix "pro" "리셋까지 2시간 "
-line "pro" "메뉴바 링 ▸ ✓자동 (가장 많이 쓴 한도) | 주간 전체 | 5시간"
-line "pro" "ring: 5시간 22%"
-line "pro" "tooltip: AI Usage · Claude · 링 5시간 22% · 주 5%"
+line "pro" "메뉴바 링 ▸ ✓이중 링 (겉: 주간 · 안: 보조) | 자동 (가장 많이 쓴 한도) | 주간 전체 | 5시간"
+line "pro" "ring: 겉 주간 전체 5% / 안 5시간 22%"
+line "pro" "tooltip: AI Usage · Claude · 겉 주간 전체 5% · 안 5시간 22%"
 absent "pro" "5시간 한도 없는 계정"
 tidy "pro"
 dump "pro" "$mark"
 
 # --- 6) the snapshot as stored before the collector knew: today's ended-window
-# text stays, but the ring already skips the ended 5-hour window
+# text stays, and double ring draws week outer + Fable inner
 five_ended=$((now - 3 * 86400))
 cat > "$app/snapshot.json" <<JSON
 {"capturedAt": $captured, "fiveHour": {"used_percentage": 9, "resets_at": $five_ended},
@@ -221,7 +222,7 @@ mark=$failures
 preview claude
 check_run "ended 5h, no key"
 line "ended 5h, no key" "지금 열린 창 없음 ($(clock "$five_ended")에 끝남) · 다음 메시지부터 새로 시작"
-line "ended 5h, no key" "ring: Fable 주간 91%"
+line "ended 5h, no key" "ring: 겉 주간 전체 60% / 안 Fable 주간 91%"
 absent "ended 5h, no key" "사용 9%"
 dump "ended 5h, no key" "$mark"
 
@@ -241,7 +242,7 @@ preview claude
 check_run "stale"
 line "stale" "⚠ 갱신 멈춤"
 line "stale" "마지막 조회 시도 30분 전"
-prefix "stale" "tooltip: AI Usage · Claude · 링 Fable 주간 91%"
+prefix "stale" "tooltip: AI Usage · Claude · 겉 주간 전체 60% · 안 Fable 주간 91%"
 grep -q ' · 갱신 멈춤$' "$out" || fail "stale: tooltip does not say the reading stopped"
 dump "stale" "$mark"
 
@@ -269,7 +270,7 @@ line "empty home" "스냅샷 없음 · 아직 한 번도 수집되지 않음"
 line "empty home" "ring: ?"
 line "empty home" "tooltip: Claude 사용량: 공식 조회값 없음"
 # Only windows with a reading are offered, the all-models week included.
-line "empty home" "메뉴바 링 ▸ ✓자동 (가장 많이 쓴 한도)"
+line "empty home" "메뉴바 링 ▸ ✓이중 링 (겉: 주간 · 안: 보조) | 자동 (가장 많이 쓴 한도)"
 [ -z "$(find "$empty" -mindepth 1 -print)" ] || fail "empty home: menu-preview created files"
 dump "empty home" "$mark"
 
@@ -285,7 +286,7 @@ preview claude
 check_run "absurd bucket reset"
 line "absurd bucket reset" "주간 전체 (7일) · 링"
 line "absurd bucket reset" "ring: 주간 전체 60%"
-line "absurd bucket reset" "메뉴바 링 ▸ ✓자동 (가장 많이 쓴 한도) | 주간 전체"
+line "absurd bucket reset" "메뉴바 링 ▸ ✓이중 링 (겉: 주간 · 안: 보조) | 자동 (가장 많이 쓴 한도) | 주간 전체"
 absent "absurd bucket reset" "Fable"
 dump "absurd bucket reset" "$mark"
 
@@ -301,7 +302,7 @@ preview claude
 check_run "absurd attempt time"
 line "absurd attempt time" "⚠ 갱신 멈춤"
 line "absurd attempt time" "마지막 조회 시도 ? 전"
-line "absurd attempt time" "ring: Fable 주간 91%"
+line "absurd attempt time" "ring: 겉 주간 전체 60% / 안 Fable 주간 91%"
 dump "absurd attempt time" "$mark"
 
 # --- 12) a leftover codex-snapshot.json holding absurd numbers costs the other
@@ -370,7 +371,7 @@ cat > "$app/snapshot.json" <<JSON
  "modelWindows": {"Fable": {"used_percentage": 91, "resets_at": $week_reset}}, "source": "usage-poll"}
 JSON
 write_state "$captured"
-printf '{"schema":"claudepace-settings.v1","ring":"week"}\n' > "$app/settings.json"
+printf '{"schema":"cadence-settings.v1","ring":"week"}\n' > "$app/settings.json"
 mark=$failures
 preview claude
 check_run "blanked windows"
@@ -379,7 +380,7 @@ line "blanked windows" "사용률 값 없음 — 마지막 조회에 5시간 줄
 above "blanked windows" "사용률 값 없음" "Fable 주간 · 링"
 line "blanked windows" "링: 주간 전체 지금 값 없음 · 자동으로 표시"
 line "blanked windows" "ring: Fable 주간 91%"
-line "blanked windows" "메뉴바 링 ▸ 자동 (가장 많이 쓴 한도) | Fable 주간 | ✓주간 전체 (지금 값 없음)"
+line "blanked windows" "메뉴바 링 ▸ 이중 링 (겉: 주간 · 안: 보조) | 자동 (가장 많이 쓴 한도) | Fable 주간 | ✓주간 전체 (지금 값 없음)"
 no_line "blanked windows" "주간 전체 (7일)"
 absent "blanked windows" "5시간 · 링"
 absent "blanked windows" "창 끝남"
@@ -390,7 +391,7 @@ tidy "blanked windows"
 rm -f "$app/settings.json"
 dump "blanked windows" "$mark"
 
-# ...and one the latest poll printed but could not read
+# ...and one the latest poll printed but could not read (double ring: week outer + missing inner dashed)
 cat > "$app/snapshot.json" <<JSON
 {"capturedAt": $captured, "fiveHour": {"used_percentage": null, "resets_at": null},
  "fiveHourSeenAt": $captured,
@@ -403,7 +404,7 @@ check_run "unreadable session line"
 line "unreadable session line" "5시간"
 line "unreadable session line" "사용률 값 없음 — 5시간 줄을 해석하지 못함"
 above "unreadable session line" "주간 전체 (7일)" "5시간"
-line "unreadable session line" "ring: 주간 전체 40%"
+line "unreadable session line" "ring: 겉 주간 전체 40% / 안 ?"
 [ "$(grep -c '^\[' "$out")" -eq 1 ] || fail "unreadable session line: a bar other than the week's"
 tidy "unreadable session line"
 dump "unreadable session line" "$mark"
@@ -428,9 +429,9 @@ dump "last hour" "$mark"
 # drawn as "사용 0%" with a projection made from that 0%; the other window
 # keeps its bar. Its own HOME, so no Claude block sits underneath.
 codex_home="$scratch/codex-home"
-mkdir -p "$codex_home/Library/Application Support/ClaudePace"
+mkdir -p "$codex_home/Library/Application Support/Cadence"
 fresh="$(date +%s)"
-cat > "$codex_home/Library/Application Support/ClaudePace/codex-snapshot.json" <<JSON
+cat > "$codex_home/Library/Application Support/Cadence/codex-snapshot.json" <<JSON
 {"schema": "codex-usage.v1", "source": "codex-app-server", "capturedAt": $((fresh - 60)),
  "rateLimits": {"limitId": "codex", "planType": "pro",
    "primary": {"usedPercent": null, "windowDurationMins": 300, "resetsAt": $((fresh + 3600))},
@@ -449,6 +450,65 @@ absent "codex, no percentage" "예상 0%"
 line "codex, no percentage" "ring: ?"
 line "codex, no percentage" "tooltip: AI Usage · Codex"
 dump "codex, no percentage" "$mark"
+
+# --- 16) Gemini-only and Claude+Gemini dual mode previews (read-only)
+dual_home="$scratch/dual-home"
+dual_app="$dual_home/Library/Application Support/Cadence"
+mkdir -p "$dual_app"
+fresh="$(date +%s)"
+cat > "$dual_app/snapshot.json" <<JSON
+{"capturedAt": $((fresh - 60)), "fiveHour": null, "fiveHourAbsentSince": $((fresh - 3 * 86400)),
+ "sevenDay": {"used_percentage": 60, "resets_at": $((fresh + 2 * 86400))}, "sevenDayOpus": null, "sevenDaySonnet": null,
+ "modelWindows": {"Fable": {"used_percentage": 91, "resets_at": $((fresh + 2 * 86400))}}, "source": "usage-poll"}
+JSON
+printf '{"schema": "claude-collector-state.v1", "status": "ok", "capturedAt": %s, "detail": ""}\n' "$((fresh - 60))" \
+  > "$dual_app/claude-collector-state.json"
+cat > "$dual_app/gemini-snapshot.json" <<JSON
+{"schema": "gemini-usage.v1", "source": "agy-usage", "capturedAt": $((fresh - 60)),
+ "groups": [
+   {"name": "Gemini Models", "buckets": [
+     {"id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 0.94, "used_percentage": 6.0, "resets_at": $((fresh + 6 * 86400)), "unopened": false, "disabled": false},
+     {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0.82, "used_percentage": 18.0, "resets_at": $((fresh + 4 * 3600)), "unopened": false, "disabled": false}
+   ]},
+   {"name": "Claude and GPT models", "buckets": [
+     {"id": "3p-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 1.0, "used_percentage": 0.0, "resets_at": null, "unopened": true, "disabled": false}
+   ]}
+ ]}
+JSON
+printf '{"schema": "gemini-collector-state.v1", "status": "ok", "capturedAt": %s, "detail": ""}\n' "$((fresh - 60))" \
+  > "$dual_app/gemini-collector-state.json"
+
+before="$(manifest "$dual_home")"
+mark=$failures
+preview "claude,gemini" "$dual_home"
+check_run "claude+gemini dual"
+line "claude+gemini dual" "Claude"
+line "claude+gemini dual" "Gemini"
+line "claude+gemini dual" "주간 전체 (7일) · 겉 링"
+line "claude+gemini dual" "Fable 주간 · 안 링"
+line "claude+gemini dual" "5시간 · 안 링"
+line "claude+gemini dual" "ring: Claude 겉 주간 전체 60% / 안 Fable 주간 91% | Gemini 겉 주간 전체 6% / 안 5시간 18%"
+line "claude+gemini dual" "tooltip: AI Usage · Claude 주간 전체 60% / Fable 주간 91% · Gemini 주간 전체 6% / 5시간 18%"
+line "claude+gemini dual" "메뉴바 링 (Claude) ▸ ✓이중 링 (겉: 주간 · 안: 보조) | 자동 (가장 많이 쓴 한도) | 주간 전체 | Fable 주간"
+line "claude+gemini dual" "메뉴바 링 (Gemini) ▸ ✓이중 링 (겉: 주간 · 안: 보조) | 자동 (가장 많이 쓴 한도) | 주간 전체 | 5시간"
+absent "claude+gemini dual" "Claude · 전환 보조"
+absent "claude+gemini dual" "Claude and GPT models"
+[ "$(grep -c '^│ 세로선 = 지금 페이스' "$out")" -eq 1 ] || fail "claude+gemini dual: pace legend should appear once"
+tidy "claude+gemini dual"
+[ "$(manifest "$dual_home")" = "$before" ] || fail "claude+gemini dual: menu-preview changed files under HOME"
+dump "claude+gemini dual" "$mark"
+
+mark=$failures
+preview "gemini" "$dual_home"
+check_run "gemini only"
+line "gemini only" "Gemini"
+line "gemini only" "주간 전체 (7일) · 겉 링"
+line "gemini only" "5시간 · 안 링"
+line "gemini only" "Claude · 전환 보조"
+line "gemini only" "ring: Gemini 겉 주간 전체 6% / 안 5시간 18%"
+line "gemini only" "메뉴바 링 ▸ ✓이중 링 (겉: 주간 · 안: 보조) | 자동 (가장 많이 쓴 한도) | 주간 전체 | 5시간"
+tidy "gemini only"
+dump "gemini only" "$mark"
 
 if [ "$failures" -ne 0 ]; then
   echo "FAIL: $failures menu-preview assertions failed" >&2

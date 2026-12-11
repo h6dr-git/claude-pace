@@ -1,16 +1,16 @@
-# claude-pace — AI 사용량 메뉴바 게이지
+# Cadence — AI 사용량 메뉴바 게이지
 
 [![build](https://github.com/h6dr-git/claude-pace/actions/workflows/build.yml/badge.svg)](https://github.com/h6dr-git/claude-pace/actions/workflows/build.yml)
 
-Claude·Codex 구독 한도(주간·모델별 주간·5시간)를 지금 얼마나 썼는지, 언제 리셋되는지, 이 속도면 리셋 전에 바닥나는지를 macOS 메뉴바의 링 하나로 보여 주는 앱.
+Claude·Gemini·Codex 구독 한도(주간·모델별 주간·5시간)를 지금 얼마나 썼는지, 언제 리셋되는지, 이 속도면 리셋 전에 바닥나는지를 macOS 메뉴바 링으로 보여 주는 앱.
 
-> 비공식 개인 프로젝트 — Anthropic·OpenAI와 관계없음. 공식 CLI 명령(`claude -p "/usage"`, `codex app-server`)만 쓰고, 비공식 API·세션 쿠키·OAuth 토큰 직접 호출은 하지 않음.
+> 비공식 개인 프로젝트 — Anthropic·Google·OpenAI와 관계없음. 공식 CLI 명령(`claude -p "/usage"`, `agy usage --json`, `codex app-server`)만 쓰고, 비공식 API·세션 쿠키·OAuth 토큰 직접 호출은 하지 않음.
 
 ## 보여 주는 것
-- **메뉴바 링**: 고른 공급자의 공식 조회값만 표시. Claude는 바닥에 가장 가까운 한도를 자동으로 고름: 주간 전체·5시간·모델별 주간(예: Fable) 중 사용률이 가장 높은 것(같으면 주간 전체 → 5시간 → 모델 이름순). 드롭다운의 「메뉴바 링」에서 하나로 고정할 수 있고, 고정한 한도에 지금 값이 없으면 자동으로 그리면서 그렇다고 한 줄로 알림. 목록엔 지금 값이 있는 한도만 나오고(주간 전체도 마찬가지), 고정한 한도는 값이 없어도 체크된 채 흐린 「… (지금 값 없음)」으로 남음.
-- **클릭(드롭다운)**: 주간 전체·모델별 주간·5시간 한도마다 막대·페이스·리셋 시각(모델별 주간은 리셋이 주간 전체와 다를 때만). 링이 보여 주는 한도는 제목 뒤에 「· 링」. 주간 한도엔 리셋 때 딱 100%가 되는 평균 속도(「남은 37% · 리셋까지 하루 33%씩」, 하루가 안 남으면 시간당). 한 시간이 안 남으면 시간당 속도가 남은 양보다 커지므로 「남은 36% · 리셋까지 9분」처럼 남은 시간(리셋 줄과 같은 분). 수집 기록 요약.
+- **메뉴바 링**: 고른 공급자의 공식 조회값만 표시. 기본값은 **동심원 이중 링**으로, Claude는 겉 링에 주간 전체(테라코타)·안 링에 가장 많이 쓴 모델별 주간(앰버 골드, 모델별 주간이 없는 Pro/Max 계정은 5시간), Gemini는 겉 링에 주간 전체(코발트 블루)·안 링에 5시간(스카이 시안)을 한 원 안에 겹쳐 표시. `claude,gemini` 동시 모드에서는 왼쪽에 Claude, 오른쪽에 Gemini 동심원 링 2개를 나란히 그리며(46pt 폭, 라이트/다크 메뉴바 자동 대응), 미개시 0%는 연한 트랙만, 만료·누락 층은 점선 트랙으로 정직하게 표시(값이 아예 없거나 조회가 막힌 쪽은 점선 `?`). 드롭다운의 「메뉴바 링」에서 공급자별로 이중 링·자동(단일 링)·특정 한도 고정을 바꿀 수 있고, 고정한 한도에 지금 값이 없으면 자동으로 그리면서 그렇다고 한 줄로 알림. 목록엔 지금 값이 있는 한도만 나오고, 고정한 한도는 값이 없어도 체크된 채 흐린 「… (지금 값 없음)」으로 남음.
+- **클릭(팝오버)**: 메뉴바 아이콘을 좌클릭하거나 우클릭하면 macOS 네이티브 반투명 팝오버 카드 대시보드가 열림(바깥 클릭·`Esc`로 닫힘, `⌘R` 지금 갱신, `⌘Q` 종료). 공급자 카드마다 주간 전체·모델별 주간·5시간 한도의 전체 폭 게이지 막대·페이스 눈금·예상 배지·리셋 시각(모델별 주간은 리셋이 주간 전체와 다를 때만)을 보여 주고, 링이 보여 주는 한도는 `겉 링` / `안 링`(단일 링은 `링`) 배지로 표시. 하단 「링 설정」 패널에서 공급자별 링 모드를 바로 바꿀 수 있고, 수집 기록 요약도 함께 표시.
 - **페이스**: 지금 속도가 이어지면 리셋 때 몇 %가 될지(`사용률 ÷ 경과 비율`). 90% 미만 여유 · 90~110% 적정 · 110% 초과 과속. 창의 처음 5%는 판단 보류.
-- **갱신**: 공식 조회 180초, 화면 다시 그리기 10초. `지금 갱신`(⌘R)으로 즉시 조회. 잠자기에서 깨면 네트워크가 돌아올 8초 뒤 바로 조회하고(Claude는 결과가 정상이 아니면 30초 뒤 한 번 더, 마지막 값이 180초 안이면 건너뜀), 메뉴를 열면 바로 다시 그린 뒤 조회할 때가 됐으면 조회. 열려 있는 메뉴는 포인터 아래서 다시 만들지 않고 닫힐 때 갱신.
+- **갱신**: 공식 조회 180초, 화면 다시 그리기 10초. `지금 갱신`(⌘R)으로 즉시 조회. 잠자기에서 깨면 네트워크가 돌아올 8초 뒤 바로 조회하고(Claude는 결과가 정상이 아니면 30초 뒤 한 번 더, 마지막 값이 180초 안이면 건너뜀), 팝오버를 열면 바로 다시 그린 뒤 조회할 때가 됐으면 조회.
 
 ## 설계에서 정한 것
 - **틀린 숫자보다 빈칸**: 읽을 값이 없으면 링 대신 `?`. 0%로 그리지 않음. 퍼센트·리셋이 없거나 범위를 벗어난 값(리셋이 창 길이보다 하루 넘게 먼 값 포함)도 "읽을 값 없음"으로 처리. 이번 조회에 나오지 않은 5시간 값과 모델별 버킷은 지난 숫자로 채우지 않음. 5시간 줄을 못 읽은 조회는 5시간 퍼센트를 비우고 리셋은 아직 앞일 때만 남김. 5시간 줄이 빠진 조회는 리셋이 아직 앞이거나 리셋을 모르는 5시간 퍼센트를 비움(리셋이 지난 창은 그대로 두고 「…에 창 끝남」·「지금 열린 창 없음」으로 표시). 주간 전체 줄과 함께 안 나온 모델별 버킷은 퍼센트와 리셋을 비움. 비운 값은 막대·링 후보·「메뉴바 링」 목록에서 빠지고, 5시간 구획엔 이유가 한 줄로 나옴: 줄이 없었으면 「사용률 값 없음 — 마지막 조회에 5시간 줄이 없음 (창은 M/d HH:mm까지)」(리셋을 모르면 괄호 없이, 5시간 줄을 마지막으로 본 뒤 5시간 동안), 줄은 나왔는데 못 읽었으면 「사용률 값 없음 — 5시간 줄을 해석하지 못함」(리셋만 못 읽었으면 「… 5시간 줄의 리셋 시각을 해석하지 못함」, 값이 범위 밖이면 「… 5시간 줄의 값이 범위를 벗어남」). Codex도 퍼센트가 없는 창은 0%·예상 대신 「사용률 값 없음 — 조회값에 퍼센트가 없음」, 터무니없는 값(1e19 등)은 `?`. 다른 공급자 모드에선 Codex 행·툴팁을 만들지 않아서, 남아 있는 `codex-snapshot.json` 때문에 메뉴가 죽지 않음. 시계가 뒤로 가서 생긴 음수 경과 시간은 1분 안이면 0초, 그 밖이면 `?`.
@@ -24,30 +24,32 @@ Claude·Codex 구독 한도(주간·모델별 주간·5시간)를 지금 얼마�
 
 ## 요구 사항
 - macOS 13 이상, Swift 도구(Xcode 명령어 라인 도구)
-- Claude 모드: 로그인된 Claude Code CLI(`claude`) · Codex 모드: Codex CLI(`codex`)
+- Claude 모드: 로그인된 Claude Code CLI(`claude`) · Gemini 모드: 로그인된 Antigravity CLI(`agy` v1.5.22+) · Codex 모드: Codex CLI(`codex`)
 
 수집기가 전부 앱 실행 파일 안에 있어서 `jq`·`python3`는 필요 없음(테스트에만 씀).
 
 ## 빌드 & 실행
-어디에 클론해도 됨. 빌드된 실행 파일 하나(`.build/release/ClaudePace`)로 돌아가므로 원하는 곳에 복사해 써도 됨.
+어디에 클론해도 됨. 빌드된 실행 파일 하나(`.build/release/Cadence`)로 돌아가므로 원하는 곳에 복사해 써도 됨.
 
 ```sh
-git clone https://github.com/h6dr-git/claude-pace
-cd claude-pace
+git clone https://github.com/h6dr-git/claude-pace cadence
+cd cadence
 swift build -c release
-AI_USAGE_PRIMARY_PROVIDER=claude .build/release/ClaudePace   # Codex는 codex
+AI_USAGE_PRIMARY_PROVIDER=claude,gemini .build/release/Cadence   # 단일: claude / gemini / codex
 ```
 
-`claude`는 `PATH` → `/opt/homebrew/bin` → `~/.local/bin`(네이티브 설치) 순으로 찾음.
+`claude`·`agy`는 `PATH` → `/opt/homebrew/bin` → `~/.local/bin` 순으로 찾음.
 
 | `AI_USAGE_PRIMARY_PROVIDER` | 메뉴바 링 | 수집 |
 |---|---|---|
-| `claude` | Claude 주간 전체·모델별 주간·5시간 중 바닥에 가장 가까운 한도(「메뉴바 링」에서 고정 가능) | `claude -p "/usage"` 180초마다 · `~/.claude/projects` 세션 기록 60초(처음 한 번은 30일치) |
+| `claude` | Claude 동심원 이중 링(겉: 주간 전체 · 안: 모델별 주간 또는 5시간, 「메뉴바 링」에서 단일 자동/고정 가능) | `claude -p "/usage"` 180초마다 · `~/.claude/projects` 세션 기록 60초(처음 한 번은 30일치) |
+| `gemini` (`antigravity`) | Gemini 동심원 이중 링(겉: 주간 전체 · 안: 5시간, 「메뉴바 링」에서 단일 자동/고정 가능) | `agy usage --json` 180초마다 (대화 생성 없음 · 쿼터 소모 없음) |
+| `claude,gemini` | 왼쪽 Claude · 오른쪽 Gemini 동심원 이중 링 2개 나란히(각각 이중 링/자동/고정 가능) | Claude + Gemini 독립 큐로 180초마다 병렬 조회 · Claude 세션 기록 60초 |
 | `codex` | Codex 계정 한도 | `codex app-server` 조회 180초 · `~/.codex/sessions` 기록 60초 |
 | 그 밖의 값 · 없음 | `?` (확인 불가) | 없음 |
 
 ### 로그인 때 자동 실행 (선택)
-`~/Library/LaunchAgents/local.claude-pace.plist`로 저장하고 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.claude-pace.plist`. 경로는 빌드(또는 복사)한 `ClaudePace` 실행 파일의 전체 경로로.
+`~/Library/LaunchAgents/local.cadence.plist`로 저장하고 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.cadence.plist`. 경로는 빌드(또는 복사)한 `Cadence` 실행 파일의 전체 경로로.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -55,15 +57,15 @@ AI_USAGE_PRIMARY_PROVIDER=claude .build/release/ClaudePace   # Codex는 codex
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>local.claude-pace</string>
+    <string>local.cadence</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/<사용자명>/claude-pace/.build/release/ClaudePace</string>
+        <string>/Users/<사용자명>/Developer/cadence/.build/release/Cadence</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>
         <key>AI_USAGE_PRIMARY_PROVIDER</key>
-        <string>claude</string>
+        <string>claude,gemini</string>
     </dict>
     <key>RunAtLoad</key>
     <true/>
@@ -77,13 +79,13 @@ AI_USAGE_PRIMARY_PROVIDER=claude .build/release/ClaudePace   # Codex는 codex
 새 코드를 받아 다시 빌드한 뒤엔 자동 실행 항목을 **다시 등록**해야 새 실행 파일이 뜸.
 
 ```sh
-cd ~/claude-pace   # 클론한 곳
+cd ~/Developer/cadence   # 클론한 곳
 git pull --ff-only && swift build -c release && {
-  launchctl bootout "gui/$(id -u)/local.claude-pace" 2>/dev/null
-  while launchctl print "gui/$(id -u)/local.claude-pace" >/dev/null 2>&1; do sleep 1; done   # 다 내려갈 때까지
-  launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/local.claude-pace.plist
+  launchctl bootout "gui/$(id -u)/local.cadence" 2>/dev/null
+  while launchctl print "gui/$(id -u)/local.cadence" >/dev/null 2>&1; do sleep 1; done   # 다 내려갈 때까지
+  launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/local.cadence.plist
 }
-sleep 3; launchctl print "gui/$(id -u)/local.claude-pace" | grep -E 'state = |pid = '   # state = running이면 끝
+sleep 3; launchctl print "gui/$(id -u)/local.cadence" | grep -E 'state = |pid = '   # state = running이면 끝
 ```
 
 다시 빌드하면 실행 파일의 임시(ad-hoc) 서명이 바뀌는데, macOS의 백그라운드 항목 관리는 등록할 때의 서명을 기억해 두고 다른 파일로 보고 실행을 막음. 그래서 `launchctl kickstart -k`로는 **켜져 있던 앱만 꺼지고 새 앱은 안 뜸**(`launchctl print`에 `job state = spawn failed` · `last exit reason = OS_REASON_CODESIGNING` · `needs LWCR update`). bootout → bootstrap으로 다시 등록하면 새 서명으로 기억함. bootout은 앱이 다 내려가기 전에 돌아올 수 있고, 그때 바로 bootstrap하면 `Bootstrap failed: 5: Input/output error`가 남(2026-11-17 실측). 위처럼 서비스가 없어질 때까지 기다리면 됨. "백그라운드 항목 추가됨" 알림은 정상. 그래도 안 뜨면 시스템 설정 › 일반 › 로그인 항목의 백그라운드 허용에서 껐다 켬.
@@ -91,9 +93,11 @@ sleep 3; launchctl print "gui/$(id -u)/local.claude-pace" | grep -E 'state = |pi
 빌드만 하고 다시 등록하지 않으면, 이미 켜져 있던 앱은 메모리에 올라간 **예전 코드로 계속 돎**. 그 상태로는 고친 내용이 적용되지 않음(아래 「겪은 문제」).
 
 ## 데이터 위치
-`~/Library/Application Support/ClaudePace/` 아래:
+`~/Library/Application Support/Cadence/` 아래:
 - `snapshot.json` — Claude 스냅샷. 모델별 주간 버킷은 `modelWindows`에 이름 그대로 들어가서 모델명이 바뀌어도 코드 수정 불필요. 5시간 한도가 없다고 판단하면 `fiveHour`는 `null`, `fiveHourAbsentSince`엔 판단한 조회 시각. `fiveHourSeenAt`엔 5시간 줄(못 읽은 줄 포함)이 마지막으로 나온 조회 시각. 그 키가 생기기 전의 리셋 없는 5시간 값은 5시간 줄 없는 첫 조회가 직전 조회 시각으로 채우고, 5시간 줄 없는 조회 시각과 같거나 늦은 값은 그 조회 1초 전으로 맞춤. 그래서 `capturedAt`과 같으면 그 조회가 5시간 줄을 낸 것
-- `settings.json` — 메뉴바 링 설정 `{"schema":"claudepace-settings.v1","ring":"auto"}`(`ring`: `auto` · `week` · `five` · `model:<이름>`). 메뉴에서 바꿀 때만 씀(임시 파일 → 이름 바꾸기). 없거나 깨졌거나 모르는 값이면 자동
+- `settings.json` — 메뉴바 링 설정 `{"schema":"cadence-settings.v1","ring":"double","geminiRing":"double"}`(`ring`: `double` · `auto` · `week` · `five` · `model:<이름>`, `geminiRing`: `double` · `auto` · `bucket:<id>`). 예전 `claudepace-settings.v1` 파일도 그대로 읽어 호환. 메뉴에서 바꿀 때만 씀(임시 파일 → 이름 바꾸기). 없거나 깨졌거나 모르는 값이면 이중 링
+- `gemini-snapshot.json` — Gemini 스냅샷(`gemini-usage.v1`, `agy usage --json` 원본 그룹/버킷 기준). `1970-01-01T00:00:00Z` 리셋의 100% 잔여 버킷은 미개시(`unopened: true`)로 구분해 1970년 만료로 오인하지 않음
+- `gemini-collector-state.json` — 마지막 Gemini 수집 결과(`ok` · `signed-out` · `no-limits` · `cli-missing` · `cli-outdated` · `empty-output` · `parse-failed` · `timed-out`)
 - `codex-snapshot.json` — Codex 스냅샷
 - `claude-collector-state.json` — 마지막 수집 결과(`ok` · `signed-out` · `no-limits` · `cli-missing` · `empty-output` · `parse-failed` · `timed-out`). 스키마가 다르거나 모르는 값이면 성공이 아니라 수집 차단으로 읽음
 - `usage-log.jsonl` — 사용량 원장(`usage.v1`). 회전된 세그먼트와 색인(`.summary.json`)은 `archive/`
@@ -105,28 +109,30 @@ sleep 3; launchctl print "gui/$(id -u)/local.claude-pace" | grep -E 'state = |pi
 예전엔 Claude Code `statusLine`으로 한도가 들어왔지만, 2.1.x부터 statusLine 입력에 `rate_limits`가 없고 데스크톱 앱은 statusLine을 렌더하지 않음(2026-08-20 실측). 한도는 `/usage` 조회가 담당. 등록해 둬도 한도가 없는 입력으로는 `snapshot.json`을 건드리지 않고 기록(원장·디버그 덤프)만 남김. Claude Code가 다시 `rate_limits`를 보내면 그때부터 스냅샷도 갱신.
 
 ## 구조
-- `Sources/ClaudePace/` — AppKit 메뉴바 앱, 서드파티 의존성 0. 메뉴에 무엇을 띄울지는 `MenuComposition.compose`(AppKit 없는 순수 함수)가 정하고 앱은 그 결과만 그림. 테스트와 `menu-preview`도 같은 함수를 씀
-- `Sources/ClaudePace/Collectors/` — 수집기. 예전 `tools/`·`bridge/` 스크립트를 Swift로 옮긴 것으로, 앱 안에서 직접 돌고 하위 명령으로도 실행 가능
+- `Sources/Cadence/` — AppKit 메뉴바 앱, 서드파티 의존성 0. 메뉴에 무엇을 띄울지는 `MenuComposition.compose`(AppKit 없는 순수 함수)가 정하고 앱은 그 결과만 그림. 테스트와 `menu-preview`도 같은 함수를 씀
+- `Sources/Cadence/Collectors/` — 수집기. 예전 `tools/`·`bridge/` 스크립트를 Swift로 옮긴 것으로, 앱 안에서 직접 돌고 하위 명령으로도 실행 가능
 
-| 하위 명령 (`ClaudePace <명령>`) | 하는 일 | 예전 스크립트 |
+| 하위 명령 (`Cadence <명령>`) | 하는 일 | 예전 스크립트 |
 |---|---|---|
 | `statusline` | Claude Code `statusLine` 명령(표준 입력 JSON) | `bridge/statusline.sh` |
 | `poll-usage` | `claude -p "/usage"`로 한도를 읽어 스냅샷·수집 상태 기록(`CLAUDE_BIN`으로 실행 파일, `CLAUDE_USAGE_TIMEOUT`으로 호출당 제한 시간(초, 기본 60) 지정 가능) | `tools/poll-usage.sh` |
+| `poll-gemini-usage` | `agy usage --json`으로 Gemini/Antigravity 한도를 읽어 스냅샷·수집 상태 기록(`AGY_BIN`, `GEMINI_USAGE_TIMEOUT` 지원) | — |
 | `poll-codex-usage` | `codex app-server`를 잠깐 띄워 읽기 요청 2개만 보내고 바로 종료(모델 턴 없음) | `tools/poll-codex-usage.py` |
 | `ingest-codex-sessions` · `ingest-claude-sessions` | `~/.codex/sessions`·`~/.claude/projects` 세션 기록의 토큰 사용량을 원장 형식으로 정규화 | `tools/ingest-*-sessions.sh` |
 | `usage-log-rotate` · `usage-log-segment-summary` · `usage-history-summary` | 원장 회전·세그먼트 색인·경량 요약 | `tools/usage-log-*.sh` · `tools/usage-history-summary.sh` |
 | `usage-daily-deltas` · `usage-monthly-summary` | 일별·월별 보고서 | `tools/usage-daily-deltas.sh` · `tools/usage-monthly-summary.sh` |
 | `menu-preview` | 지금 메뉴를 글자로 출력(현재 `HOME`·`AI_USAGE_PRIMARY_PROVIDER` 기준, 막대는 `[■■■■■■□□□□]`, 링·툴팁 포함). 조회·파일 쓰기 없음, 앱도 안 띄움 | — |
 
-인자·환경 변수·출력·종료 코드는 예전 스크립트와 같고, 일부러 바꾼 동작만 다름. 주요한 것: 위 시간 제한, 리셋 시각을 출력 그대로 저장, 5시간 한도 없음 판단(그렇게 보는 동안 `poll-usage` 출력 끝에 ` fiveHourAbsentSince=<판단 시각>`), 조회에 안 나오거나 못 읽은 5시간·모델별 퍼센트 비우기와 5시간 줄 본 시각(`fiveHourSeenAt`) 기록, 쓰다 만 세션 줄 뒤에 줄바꿈 없이 붙은 줄 살리기(그 앞부분이 줄바꿈만 잃은 완전한 줄이면 함께 넣음). 전체 목록은 `tests/parity/apply-intended-changes.py`(예전 스크립트 복사본에도 똑같이 적용해 대조)와 `tests/test-parity.sh`의 burst·partial-line 검사. 모르는 명령이면 앱을 띄우지 않고 사용법을 출력한 뒤 64로 끝남. 목록은 `ClaudePace help`.
+인자·환경 변수·출력·종료 코드는 예전 스크립트와 같고, 일부러 바꾼 동작만 다름. 주요한 것: 위 시간 제한, 리셋 시각을 출력 그대로 저장, 5시간 한도 없음 판단(그렇게 보는 동안 `poll-usage` 출력 끝에 ` fiveHourAbsentSince=<판단 시각>`), 조회에 안 나오거나 못 읽은 5시간·모델별 퍼센트 비우기와 5시간 줄 본 시각(`fiveHourSeenAt`) 기록, 쓰다 만 세션 줄 뒤에 줄바꿈 없이 붙은 줄 살리기(그 앞부분이 줄바꿈만 잃은 완전한 줄이면 함께 넣음). 전체 목록은 `tests/parity/apply-intended-changes.py`(예전 스크립트 복사본에도 똑같이 적용해 대조)와 `tests/test-parity.sh`의 burst·partial-line 검사. 모르는 명령이면 앱을 띄우지 않고 사용법을 출력한 뒤 64로 끝남. 목록은 `Cadence help`.
 
-### 스크립트 버전에서 넘어올 때
-- `git pull` 후 `swift build -c release`로 다시 빌드하고 LaunchAgent를 다시 등록(위 「업데이트」). plist는 실행 파일 경로만 맞으면 그대로 씀
-- statusLine을 등록해 뒀다면 명령을 `…/ClaudePace statusline`으로 바꾸거나 `~/.claude/settings.json`에서 뺌(`bridge/statusline.sh`는 없어짐). 지금은 등록할 필요 없음(위 「statusLine」 참고)
+### 예전 ClaudePace / 스크립트 버전에서 넘어올 때
+- 기존 기록을 그대로 이어 쓰려면 앱을 먼저 내린 뒤 `mv ~/Library/Application\ Support/ClaudePace ~/Library/Application\ Support/Cadence`로 데이터 폴더를 옮김
+- `git pull` 후 `swift build -c release`로 다시 빌드하고 LaunchAgent(`local.cadence.plist`)를 등록(위 「업데이트」)
+- statusLine을 등록해 뒀다면 명령을 `…/Cadence statusline`으로 바꾸거나 `~/.claude/settings.json`에서 뺌(`bridge/statusline.sh`는 없어짐). 지금은 등록할 필요 없음(위 「statusLine」 참고)
 - 원장·오프셋·처리 기록은 그대로 이어 씀. 이벤트 id·파일 경로 규칙이 예전과 같아서 이미 넣은 기록을 다시 넣지 않음
 
 ## 겪은 문제
-- **조회마다 뜨는 권한 팝업**: launchd처럼 작업 디렉터리 없이 `claude`를 실행하면 Claude Code가 `$HOME`을 프로젝트 루트로 보고 훑다가 `~/Library/Application Support/*` 같은 보호 영역에 닿아, 조회할 때마다 "claude를 허용하시겠습니까?" 팝업이 뜸 → 빈 디렉터리(`~/.claudepace/cwd`)에서 실행하고, MCP 서버·크롬 브리지를 끈 채(`--strict-mcp-config --mcp-config '{"mcpServers":{}}' --no-chrome`) 조회.
+- **조회마다 뜨는 권한 팝업**: launchd처럼 작업 디렉터리 없이 `claude`를 실행하면 Claude Code가 `$HOME`을 프로젝트 루트로 보고 훑다가 `~/Library/Application Support/*` 같은 보호 영역에 닿아, 조회할 때마다 "claude를 허용하시겠습니까?" 팝업이 뜸 → 빈 디렉터리(`~/.cadence/cwd`)에서 실행하고, MCP 서버·크롬 브리지를 끈 채(`--strict-mcp-config --mcp-config '{"mcpServers":{}}' --no-chrome`) 조회.
 - **로그인돼 있는데 로그아웃으로 보고**: `USER` 환경 변수가 없으면 CLI가 키체인의 로그인 정보를 못 읽음. launchd는 환경을 거의 안 넘겨서, 앱이 `HOME`·`USER`·`PATH`를 직접 넘김.
 - **세션 목록이 조회 찌꺼기로 뒤덮임**: 180초마다 조회하니 이틀 만에 빈 세션 파일이 314개 쌓여 실제 세션 목록이 묻힘 → `--no-session-persistence`.
 - **하루 가까이 멈춘 숫자가 경고 없이 보임**(2026-10-31): 저장소를 새로 받아 다시 빌드했지만, 메뉴바에는 그 전부터 켜져 있던 스크립트 버전 앱이 계속 돌고 있었음. 그 앱이 부르던 `tools/poll-usage.sh`가 새 저장소엔 없어서 조회가 조용히 멈췄고, 조회 실패가 아니라 시도 자체가 없으니 「⚠ 수집 중단」도 안 뜸. 리셋이 지난 5시간 창은 0%로 굴려져 실제와 다른 숫자까지 보임 → 값의 나이로 「⚠ 갱신 멈춤」을 띄우고, 지난 창은 0% 대신 "창 끝남"으로 표시(#3). 고친 빌드를 띄우려던 `kickstart -k`는 서명 불일치로 실패 → 다시 등록(위 「업데이트」).
@@ -142,6 +148,7 @@ sleep 3; launchctl print "gui/$(id -u)/local.claude-pace" | grep -E 'state = |pi
 ```sh
 tests/test-cli.sh                        # 하위 명령 분기, 모르는 명령이면 앱을 띄우지 않고 64로 종료
 tests/test-claude-usage-poll.sh          # /usage 출력 형태별 동작, 로그아웃·빈 출력·CLI 부재·시간 초과·한도 없는 statusLine에서 스냅샷 보존, 리셋 시각 그대로 저장, 5시간 한도 없는 계정 판단(근거 조건·10분 경계·새로 설치·창 도중 없어짐·5시간 줄 본 시각과 그 시각을 조회 1초 전으로 맞추기·되돌림), 안 나오거나 못 읽은 퍼센트 비우기와 그때 메뉴에 나오는 이유 줄. poll-usage가 0이 아닌 값으로 끝나거나 받아야 할 출력에 스냅샷을 안 바꾸면 실패
+tests/test-gemini-usage-poll.sh          # `agy usage --json` 실측 JSON 형태, 미개시(epoch 0) 버킷, 로그아웃·구버전 CLI·빈 출력·파싱 실패·시간 초과 시 스냅샷 보존 및 복구
 tests/test-reset-time.sh                 # /usage 리셋 시각 해석: 연도 추론(12월 말·새해·윤일), strptime 규칙, 지난 리셋은 그대로
 tests/test-session-ingest.sh             # 쓰는 중이던 세션 줄을 다음 실행에서 빠짐없이, 한 번만 수집 · 쓰다 만 줄 뒤에 줄바꿈 없이 붙은 줄도 살림(줄바꿈만 잃은 앞줄도 함께) · 몇 MiB짜리 줄을 나눠 읽어도 한 번만 · 저장 오프셋은 쓰는 중인 줄 앞에서 멈춤
 tests/test-usage-provider-selection.sh   # 공급자별 fail-closed, 0% 대신 "읽을 값 없음", 메뉴 구성(링 선택·링 페이스·설정 파일·모델별 주간·남은 양 줄과 마지막 한 시간·5시간 한도 없음·조회가 비운 창·리셋 직후 버킷·구분선), Codex 행은 Codex 모드에서만
@@ -152,9 +159,9 @@ tests/test-parity.sh                     # 예전 스크립트(git 이력)와 Sw
 
 ## 제거
 ```sh
-launchctl bootout "gui/$(id -u)/local.claude-pace" 2>/dev/null
-rm -f ~/Library/LaunchAgents/local.claude-pace.plist
-# 기록까지 지우려면 ~/Library/Application Support/ClaudePace 폴더 삭제
+launchctl bootout "gui/$(id -u)/local.cadence" 2>/dev/null
+rm -f ~/Library/LaunchAgents/local.cadence.plist
+# 기록까지 지우려면 ~/Library/Application Support/Cadence 폴더 삭제
 # statusLine을 등록했다면 ~/.claude/settings.json의 "statusLine" 항목 삭제
 ```
 

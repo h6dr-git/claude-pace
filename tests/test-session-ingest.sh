@@ -10,9 +10,9 @@
 set -uo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-bin="${CLAUDE_PACE_BIN:-$repo_dir/.build/release/ClaudePace}"
-[ -x "$bin" ] || { echo "build first: swift build -c release (or set CLAUDE_PACE_BIN)" >&2; exit 1; }
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/claudepace-ingest-test.XXXXXX")"
+bin="${CADENCE_BIN:-${CLAUDE_PACE_BIN:-$repo_dir/.build/release/Cadence}}"
+[ -x "$bin" ] || { echo "build first: swift build -c release (or set CADENCE_BIN)" >&2; exit 1; }
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/cadence-ingest-test.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 unset CODEX_SESSIONS_DIR CLAUDE_PROJECTS_DIR CODEX_USAGE_MTIME_DAYS CLAUDE_USAGE_MTIME_DAYS \
   USAGE_LOG_MAX_BYTES USAGE_LOG_CURRENT_PERIOD USAGE_LOG_LOCK_TIMEOUT
@@ -28,7 +28,7 @@ check() {
 
 # records <home> <source>: ledger records from that source
 records() {
-  local log="$1/Library/Application Support/ClaudePace/usage-log.jsonl"
+  local log="$1/Library/Application Support/Cadence/usage-log.jsonl"
   if [ -f "$log" ]; then grep -c "\"source\":\"$2\"" "$log"; else echo 0; fi
 }
 
@@ -43,7 +43,7 @@ codex_line() {  # codex_line <minute> <total tokens>
 home="$scratch/codex"
 mkdir -p "$home/.codex/sessions/2026/10/28"
 file="$home/.codex/sessions/2026/10/28/rollout-test.jsonl"
-offsets="$home/Library/Application Support/ClaudePace/.codex-offsets"
+offsets="$home/Library/Application Support/Cadence/.codex-offsets"
 first="$(codex_line 0 10)"
 second="$(codex_line 1 20)"
 third="$(codex_line 2 30)"
@@ -80,7 +80,7 @@ claude_line() {  # claude_line <request id> <output tokens>
 home="$scratch/claude"
 mkdir -p "$home/.claude/projects/-Users-me-project"
 file="$home/.claude/projects/-Users-me-project/session.jsonl"
-offsets="$home/Library/Application Support/ClaudePace/.claude-session-offsets"
+offsets="$home/Library/Application Support/Cadence/.claude-session-offsets"
 one="$(claude_line req_1 5)"
 two="$(claude_line req_2 7)"
 ingest_claude() { HOME="$home" "$bin" ingest-claude-sessions >/dev/null 2>&1; }
@@ -124,7 +124,7 @@ claude_other() {  # a complete line the Claude source passes over
 }
 
 # took <n>: ledger records of event n in $home ($marker, a printf format, finds them)
-took() { grep -cF -- "$(printf "$marker" "$1")" "$home/Library/Application Support/ClaudePace/usage-log.jsonl"; }
+took() { grep -cF -- "$(printf "$marker" "$1")" "$home/Library/Application Support/Cadence/usage-log.jsonl"; }
 
 # glued_checks <name> <event fn> <other fn> <marker> <key>: runs on $file and
 # $plain_file with $ingest. A half that ends right after <key> reads the glued
@@ -184,7 +184,7 @@ glued_checks() {
   "$ingest"
   check "$name: an ordinary file is unaffected" "7 1" "$(count) $(took 109)"
   check "$name: the glued line's record matches the plain one" "2 1" "$(took 102) $(
-    grep -F -- "$(printf "$marker" 102)" "$home/Library/Application Support/ClaudePace/usage-log.jsonl" |
+    grep -F -- "$(printf "$marker" 102)" "$home/Library/Application Support/Cadence/usage-log.jsonl" |
       sed -E 's/"event_id":"[^"]*"|"sourcePath":"[^"]*"//g' | sort -u | wc -l | tr -d ' ')"
 
   # 6) a file with CRLF line ends: every line, the glued one too, ends in \r
@@ -224,7 +224,7 @@ home="$scratch/codex-glued"
 mkdir -p "$home/.codex/sessions/2026/10/28"
 file="$home/.codex/sessions/2026/10/28/rollout-glued.jsonl"
 plain_file="$home/.codex/sessions/2026/10/28/rollout-plain.jsonl"
-offsets="$home/Library/Application Support/ClaudePace/.codex-offsets"
+offsets="$home/Library/Application Support/Cadence/.codex-offsets"
 ingest=ingest_codex source=codex-session
 glued_checks codex codex_event codex_other '"total":{"total_tokens":%d}' '"info":'
 
@@ -232,7 +232,7 @@ home="$scratch/claude-glued"
 mkdir -p "$home/.claude/projects/-Users-me-project"
 file="$home/.claude/projects/-Users-me-project/glued.jsonl"
 plain_file="$home/.claude/projects/-Users-me-project/plain.jsonl"
-offsets="$home/Library/Application Support/ClaudePace/.claude-session-offsets"
+offsets="$home/Library/Application Support/Cadence/.claude-session-offsets"
 ingest=ingest_claude source=claude-session
 glued_checks claude claude_event claude_other '"output_tokens":%d,' '"usage":'
 
@@ -254,7 +254,7 @@ long_line() {  # long_line <output tokens> <bytes>: an assistant turn that long
 home="$scratch/claude-long"
 mkdir -p "$home/.claude/projects/-Users-me-project"
 file="$home/.claude/projects/-Users-me-project/long.jsonl"
-offsets="$home/Library/Application Support/ClaudePace/.claude-session-offsets"
+offsets="$home/Library/Application Support/Cadence/.claude-session-offsets"
 long="$scratch/long-line"
 marker='"output_tokens":%d,'
 long_line 300 $((3 << 20)) > "$long"

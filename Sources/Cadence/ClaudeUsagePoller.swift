@@ -13,7 +13,7 @@ final class ClaudeUsagePoller {
     /// (Usage.swift), which has to compile without this poller.
     typealias Status = ClaudePollStatus
 
-    private let queue = DispatchQueue(label: "ClaudePace.ClaudeUsagePoller")
+    private let queue = DispatchQueue(label: "Cadence.ClaudeUsagePoller")
     /// Guards the status fields, which the main thread reads while a poll
     /// holds `queue` for up to a couple of minutes.
     private let statusLock = NSLock()

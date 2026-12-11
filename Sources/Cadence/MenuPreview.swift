@@ -1,6 +1,6 @@
 import Foundation
 
-/// `ClaudePace menu-preview`: the menu the app would show right now, as plain
+/// `Cadence menu-preview`: the menu the app would show right now, as plain
 /// text, for the HOME and AI_USAGE_PRIMARY_PROVIDER it runs under. It reads
 /// the files the app reads and nothing else — no app, no poll, no writes.
 enum MenuPreview {
@@ -10,14 +10,19 @@ enum MenuPreview {
         // Every file by path under `home`: the app's own stores sit on the
         // login home, which ignores HOME.
         let claudeSnapshot = SnapshotStore(url: URL(fileURLWithPath: paths.snapshot)).load(at: now)
+        let geminiSnapshot = GeminiSnapshotStore(url: URL(fileURLWithPath: paths.geminiSnapshot)).load(at: now)
         let codexSnapshot = Shell.readData(paths.codexSnapshot)
             .flatMap { try? JSONDecoder().decode(CodexUsageSnapshot.self, from: $0) }
         let codexView = CodexUsageView(snapshot: codexSnapshot)
         let collectorState = ClaudeCollectorStateStore(url: URL(fileURLWithPath: paths.collectorState)).load()
+        let geminiCollectorState = GeminiCollectorStateStore(url: URL(fileURLWithPath: paths.geminiCollectorState)).load()
         // No poller runs in this process: nothing is in flight, and the last
         // attempt is the one the collector recorded.
         let lastAttempt = collectorState?.capturedAt
             .flatMap { $0.isFinite ? Date(timeIntervalSince1970: $0) : nil }
+        let geminiLastAttempt = geminiCollectorState?.capturedAt
+            .flatMap { $0.isFinite ? Date(timeIntervalSince1970: $0) : nil }
+        let settingsStore = CadenceSettingsStore(home: home)
 
         let composition = MenuComposition.compose(
             providerMode: PrimaryUsageProviderMode.from(environment: environment),
@@ -28,8 +33,12 @@ enum MenuPreview {
             codexToolTip: codexView.toolTip,
             collectorState: collectorState,
             pollStatus: ClaudePollStatus(runningFor: nil, lastAttempt: lastAttempt),
+            geminiSnapshot: geminiSnapshot,
+            geminiCollectorState: geminiCollectorState,
+            geminiPollStatus: ClaudePollStatus(runningFor: nil, lastAttempt: geminiLastAttempt),
             history: MenuHistory(historySummary(at: paths.historySummary)),
-            ringSetting: ClaudePaceSettingsStore(home: home).loadRing(),
+            ringSetting: settingsStore.loadRing(),
+            geminiRingSetting: settingsStore.loadGeminiRing(),
             now: now
         )
         io.out(composition.previewText)

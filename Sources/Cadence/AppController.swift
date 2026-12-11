@@ -1,14 +1,19 @@
 import AppKit
+import SwiftUI
 
-final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private var timer: Timer?
-    private let menu = NSMenu()
+    private let popover = NSPopover()
+    private var viewModel: PopoverViewModel?
+    private var globalClickMonitor: Any?
+    private var localKeyMonitor: Any?
+
     private let primaryProviderMode = PrimaryUsageProviderMode.from(
         environment: ProcessInfo.processInfo.environment
     )
-    /// settings.json: which Claude window the menu-bar ring shows.
-    private let settings = ClaudePaceSettingsStore(
+    /// settings.json: which Claude / Gemini window the menu-bar ring shows.
+    private let settings = CadenceSettingsStore(
         home: FileManager.default.homeDirectoryForCurrentUser.path
     )
 
@@ -30,22 +35,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// awake time instead of staying held for good.
     private static let missedWakeGrace: TimeInterval = 60
 
-    /// An open menu is not rebuilt under the pointer (a poll finishing would
-    /// otherwise shift "지금 갱신"/"종료"); it is rebuilt when it closes.
-    private var menuIsOpen = false
-    private var menuNeedsRebuild = false
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        menu.autoenablesItems = false
-        menu.delegate = self
-        statusItem.menu = menu
-        statusItem.button?.imagePosition = .imageOnly
+        if let button = statusItem.button {
+            button.imagePosition = .imageOnly
+            button.target = self
+            button.action = #selector(togglePopover(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+
+        popover.behavior = .transient
+        popover.animates = true
+        popover.delegate = self
 
         refresh()
-        // Default run-loop mode on purpose: the timer pauses while the menu is
-        // open, so items are not rebuilt under the pointer. menuWillOpen
-        // redraws once on opening instead.
+
         let t = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             self?.refresh()
         }
@@ -65,10 +69,90 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
     }
 
+    // MARK: - Popover lifecycle
+
+    @objc private func togglePopover(_ sender: AnyObject?) {
+        if popover.isShown {
+            closePopover()
+        } else {
+            openPopover()
+        }
+    }
+
+    private func openPopover() {
+        guard let button = statusItem.button else { return }
+        // Opening the popover is itself proof the Mac is awake.
+        sleepingSinceUptime = nil
+        refresh()
+
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        NSApp.activate(ignoringOtherApps: true)
+        popover.contentViewController?.view.window?.makeKey()
+        installMonitors()
+    }
+
+    private func closePopover() {
+        popover.performClose(nil)
+        removeMonitors()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        viewModel?.hoveredID = nil
+        viewModel?.showRingSettings = false
+        removeMonitors()
+    }
+
+    private func installMonitors() {
+        removeMonitors()
+        // Dismiss immediately on clicks in other applications even when our
+        // accessory app is not frontmost.
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self, self.popover.isShown else { return }
+            self.closePopover()
+        }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.popover.isShown else { return event }
+            if event.keyCode == 53 { // Escape
+                self.closePopover()
+                return nil
+            }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags == .command, let key = event.charactersIgnoringModifiers?.lowercased() {
+                if key == "r" {
+                    self.manualRefresh()
+                    return nil
+                }
+                if key == "q" {
+                    self.quit()
+                    return nil
+                }
+            }
+            return event
+        }
+    }
+
+    private func removeMonitors() {
+        if let monitor = globalClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            globalClickMonitor = nil
+        }
+        if let monitor = localKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            localKeyMonitor = nil
+        }
+    }
+
+    // MARK: - Polling & refresh
+
     private func refresh() {
         if pollsAllowed() {
             if primaryProviderMode.shouldPollClaude {
                 ClaudeUsagePoller.shared.refreshIfDue { [weak self] _ in
+                    self?.render()
+                }
+            }
+            if primaryProviderMode.shouldPollGemini {
+                GeminiUsagePoller.shared.refreshIfDue { [weak self] _ in
                     self?.render()
                 }
             }
@@ -143,6 +227,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
+        if primaryProviderMode.shouldPollGemini,
+           !AppController.isWithinOnePoll(GeminiSnapshotStore.shared.load()?.capturedAt) {
+            GeminiUsagePoller.shared.refreshIfDue(force: true) { [weak self] _ in
+                guard let self else { return }
+                self.render()
+                let status = GeminiCollectorStateStore.shared.load()?.parsedStatus
+                if retrying, status != .ok {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + AppController.wakeRetryDelay) { [weak self] in
+                        self?.pollAfterWake(retrying: false, generation: generation)
+                    }
+                }
+            }
+        }
         if primaryProviderMode.shouldPollCodex,
            !AppController.isWithinOnePoll(CodexSnapshotStore.shared.load()?.capturedAt) {
             CodexUsagePoller.shared.refreshIfDue(force: true) { [weak self] _ in
@@ -159,26 +256,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return age >= 0 && age < 180
     }
 
-    /// Opening the menu builds it with current relative times and starts a
-    /// poll if one is due, instead of waiting for the next timer tick.
-    func menuWillOpen(_ menu: NSMenu) {
-        // An open menu is itself proof the Mac is awake.
-        sleepingSinceUptime = nil
-        menuIsOpen = false
-        refresh()
-        menuIsOpen = true
-    }
+    // MARK: - Rendering
 
-    func menuDidClose(_ menu: NSMenu) {
-        menuIsOpen = false
-        if menuNeedsRebuild { render() }
-    }
-
-    /// Reads everything the menu shows, lets MenuComposition decide what it
-    /// says, and applies that: ring image, tooltip, menu items.
+    /// Reads everything the UI shows, lets MenuComposition decide what it says,
+    /// and applies that: status-bar ring image, tooltip, and SwiftUI popover.
     private func render() {
         let codexSnapshot = CodexSnapshotStore.shared.load()
         let codexView = CodexUsageView(snapshot: codexSnapshot)
+        let claudePollStatus = ClaudeUsagePoller.shared.status
+        let geminiPollStatus = GeminiUsagePoller.shared.status
+
         let composition = MenuComposition.compose(
             providerMode: primaryProviderMode,
             claudeSnapshot: SnapshotStore.shared.load(),
@@ -188,29 +275,56 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             codexEntries: codexView.entries,
             codexToolTip: codexView.toolTip,
             collectorState: ClaudeCollectorStateStore.shared.load(),
-            pollStatus: ClaudeUsagePoller.shared.status,
+            pollStatus: claudePollStatus,
+            geminiSnapshot: GeminiSnapshotStore.shared.load(),
+            geminiCollectorState: GeminiCollectorStateStore.shared.load(),
+            geminiPollStatus: geminiPollStatus,
             history: MenuHistory(UsageHistoryStore.shared.loadSummary()),
             ringSetting: settings.loadRing(),
+            geminiRingSetting: settings.loadGeminiRing(),
             now: Date()
         )
-        statusItem.button?.image = statusImage(composition.image, codexView: codexView)
+
+        statusItem.button?.image = statusImage(
+            composition.image, codexView: codexView, toolTip: composition.toolTip
+        )
         statusItem.button?.toolTip = composition.toolTip
-        // The menu-bar ring and tooltip above update right away; the open menu
-        // itself waits until it closes.
-        if menuIsOpen {
-            menuNeedsRebuild = true
+
+        let isPolling = (primaryProviderMode.shouldPollClaude && claudePollStatus.runningFor != nil)
+            || (primaryProviderMode.shouldPollGemini && geminiPollStatus.runningFor != nil)
+
+        if let viewModel {
+            viewModel.update(composition: composition, isPolling: isPolling)
         } else {
-            menuNeedsRebuild = false
-            rebuildMenu(composition)
+            let vm = PopoverViewModel(
+                composition: composition,
+                isPolling: isPolling,
+                onChooseRing: { [weak self] ring in self?.applyRingSetting(ring) },
+                onChooseGeminiRing: { [weak self] ring in self?.applyGeminiRingSetting(ring) },
+                onRefresh: { [weak self] in self?.manualRefresh() },
+                onQuit: { [weak self] in self?.quit() }
+            )
+            self.viewModel = vm
+            let hosting = NSHostingController(rootView: PopoverRootView(viewModel: vm))
+            hosting.sizingOptions = [.preferredContentSize]
+            popover.contentViewController = hosting
         }
     }
 
-    /// Monochrome and geometry-only either way (Bar.ringImage); a reading
-    /// that stopped updating is drawn faded.
-    private func statusImage(_ image: MenuBarImage, codexView: CodexUsageView) -> NSImage? {
+    /// Geometry-first ring rendering (Bar); a reading that stopped updating is
+    /// drawn faded.
+    private func statusImage(_ image: MenuBarImage, codexView: CodexUsageView, toolTip: String) -> NSImage? {
         switch image {
         case .claudeRing(let ring):
-            return Bar.ringImage(used: ring.used / 100, pace: ring.pace, dimmed: ring.dimmed)
+            return Bar.ringImage(used: ring.used / 100, pace: ring.pace, dimmed: ring.dimmed, accent: .claude)
+        case .claudeConcentric(let ring):
+            return Bar.concentricRingImage(ring, accent: .claude, accessibilityDescription: toolTip)
+        case .geminiRing(let ring):
+            return Bar.ringImage(used: ring.used / 100, pace: ring.pace, dimmed: ring.dimmed, accent: .gemini)
+        case .geminiConcentric(let ring):
+            return Bar.concentricRingImage(ring, accent: .gemini, accessibilityDescription: toolTip)
+        case .dualRings(let claude, let gemini):
+            return Bar.dualRingImage(claude: claude, gemini: gemini, accessibilityDescription: toolTip)
         case .codexRing:
             return codexView.menuBarImage ?? unavailableStatusImage(
                 accessibilityDescription: "Codex 사용량 확인 불가"
@@ -229,64 +343,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return image
     }
 
-    private func rebuildMenu(_ composition: MenuComposition) {
-        menu.removeAllItems()
-        for e in composition.entries {
-            switch e {
-            case .separator:
-                menu.addItem(.separator())
-            case .header(let s):
-                let it = NSMenuItem(title: s, action: nil, keyEquivalent: "")
-                it.attributedTitle = NSAttributedString(
-                    string: s, attributes: [.font: NSFont.boldSystemFont(ofSize: 12)])
-                menu.addItem(it)
-            case .line(let s):
-                menu.addItem(NSMenuItem(title: s, action: nil, keyEquivalent: ""))
-            case .bar(let u, let p, let t):
-                let it = NSMenuItem(title: "  " + t, action: nil, keyEquivalent: "")
-                it.image = Bar.image(used: u, pace: p)
-                menu.addItem(it)
-            }
-        }
-        menu.addItem(.separator())
-        if !composition.ringOptions.isEmpty {
-            menu.addItem(ringMenuItem(composition.ringOptions))
-        }
-        let r = NSMenuItem(title: "지금 갱신", action: #selector(manualRefresh), keyEquivalent: "r")
-        r.target = self
-        menu.addItem(r)
-        let q = NSMenuItem(title: "종료", action: #selector(quit), keyEquivalent: "q")
-        q.target = self
-        menu.addItem(q)
-    }
+    // MARK: - User actions
 
-    /// "메뉴바 링" and its choices. The submenu gets no delegate: the main
-    /// menu's menuWillOpen/menuDidClose drive refreshes, and opening the
-    /// submenu must not count as the menu opening again.
-    private func ringMenuItem(_ options: [RingOption]) -> NSMenuItem {
-        let submenu = NSMenu(title: "메뉴바 링")
-        submenu.autoenablesItems = false
-        for option in options {
-            let item = NSMenuItem(title: option.title, action: #selector(chooseRing(_:)), keyEquivalent: "")
-            item.target = self
-            item.isEnabled = option.isEnabled
-            item.state = option.isSelected ? .on : .off
-            item.representedObject = option.setting.rawValue
-            submenu.addItem(item)
-        }
-        let item = NSMenuItem(title: "메뉴바 링", action: nil, keyEquivalent: "")
-        item.submenu = submenu
-        return item
-    }
-
-    @objc private func chooseRing(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let ring = RingSetting(rawValue: raw) else { return }
+    private func applyRingSetting(_ ring: RingSetting) {
         // settings.json is written only when the choice actually changes.
         if ring != settings.loadRing() {
             settings.saveRing(ring)
         }
-        // The ring and tooltip change now; an open menu is rebuilt once it closes.
+        render()
+    }
+
+    private func applyGeminiRingSetting(_ ring: GeminiRingSetting) {
+        if ring != settings.loadGeminiRing() {
+            settings.saveGeminiRing(ring)
+        }
         render()
     }
 
@@ -300,6 +370,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.render()
             }
         }
+        if primaryProviderMode.shouldPollGemini {
+            GeminiUsagePoller.shared.refreshIfDue(force: true) { [weak self] _ in
+                self?.render()
+            }
+        }
         if primaryProviderMode.shouldPollCodex {
             CodexUsagePoller.shared.refreshIfDue(force: true) { [weak self] _ in
                 self?.render()
@@ -307,5 +382,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         render()
     }
-    @objc private func quit() { NSApp.terminate(nil) }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
 }

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Parity check for the Swift port of the collectors. The original shell and
 # Python scripts are taken from git history (LEGACY_REF) and run side by side
-# with the `ClaudePace` subcommands on the same fixtures; then everything each
+# with the `Cadence` subcommands on the same fixtures; then everything each
 # run left behind is compared.
 #
 # Both runs use the same absolute HOME path, so session paths — which are
@@ -11,11 +11,11 @@
 set -u
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-bin="${CLAUDE_PACE_BIN:-$repo_dir/.build/release/ClaudePace}"
+bin="${CADENCE_BIN:-${CLAUDE_PACE_BIN:-$repo_dir/.build/release/Cadence}}"
 legacy_ref="${LEGACY_REF:-8a8441c97b58cf36ed308ea6edb205d77b290959}"
 parity_dir="$repo_dir/tests/parity"
 
-[ -x "$bin" ] || { echo "build first: swift build -c release (or set CLAUDE_PACE_BIN)" >&2; exit 1; }
+[ -x "$bin" ] || { echo "build first: swift build -c release (or set CADENCE_BIN)" >&2; exit 1; }
 
 # The app runs its collectors without locale variables, so the scripts' `sort`
 # compared bytes. Keep that, and keep the caller's settings out of the runs.
@@ -24,9 +24,9 @@ export LC_ALL=C
 export PYTHONDONTWRITEBYTECODE=1
 unset CLAUDE_BIN CODEX_BIN CODEX_SESSIONS_DIR CLAUDE_PROJECTS_DIR CODEX_USAGE_MTIME_DAYS \
   CLAUDE_USAGE_MTIME_DAYS USAGE_LOG_MAX_BYTES USAGE_LOG_CURRENT_PERIOD USAGE_LOG_LOCK_TIMEOUT \
-  USAGE_DAY_OFFSET_SECONDS CLAUDEPACE_HISTORY_INTERVAL CLAUDE_USAGE_TIMEOUT
+  USAGE_DAY_OFFSET_SECONDS CADENCE_HISTORY_INTERVAL CLAUDEPACE_HISTORY_INTERVAL CLAUDE_USAGE_TIMEOUT
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/claudepace-parity.XXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/cadence-parity.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 legacy="$work/legacy"
@@ -127,7 +127,13 @@ print("::" + level + " title=" + escape(title) + "::" + escape(body))
 ' "$1" "$2" "$3"
 }
 
-app_dir() { printf '%s' "$home/Library/Application Support/ClaudePace"; }
+app_dir() {
+  if [ "${impl:-new}" = legacy ]; then
+    printf '%s' "$home/Library/Application Support/ClaudePace"
+  else
+    printf '%s' "$home/Library/Application Support/Cadence"
+  fi
+}
 
 # --- Codex session ingestion -------------------------------------------------
 

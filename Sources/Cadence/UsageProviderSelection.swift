@@ -3,6 +3,8 @@ import Foundation
 enum PrimaryUsageProviderMode: Equatable {
     case claude
     case codex
+    case gemini
+    case claudeAndGemini
     case grokTransition
 
     static let environmentKey = "AI_USAGE_PRIMARY_PROVIDER"
@@ -15,11 +17,26 @@ enum PrimaryUsageProviderMode: Equatable {
             return .grokTransition
         }
 
-        switch rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        let normalized = rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized.contains(",") {
+            let parts = normalized
+                .split(separator: ",", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .map { $0 == "antigravity" ? "gemini" : $0 }
+            // Fail closed on empty, duplicate, unknown or unsupported pairs.
+            guard parts.count == 2, Set(parts) == ["claude", "gemini"] else {
+                return .grokTransition
+            }
+            return .claudeAndGemini
+        }
+
+        switch normalized {
         case "claude":
             return .claude
         case "codex":
             return .codex
+        case "gemini", "antigravity":
+            return .gemini
         case "grok", "grok-transition", "grok_transition":
             return .grokTransition
         default:
@@ -31,11 +48,12 @@ enum PrimaryUsageProviderMode: Equatable {
 
     var shouldPollCodex: Bool { self == .codex }
     var shouldIngestCodexHistory: Bool { self == .codex }
-    var shouldPollClaude: Bool { self == .claude }
+    var shouldPollClaude: Bool { self == .claude || self == .claudeAndGemini }
     /// Claude Code's own session logs (~/.claude/projects) are local files, so
     /// the provider that already authorises Claude polling also feeds the
     /// "기록" ledger from them. Other modes leave them alone.
-    var shouldIngestClaudeHistory: Bool { self == .claude }
+    var shouldIngestClaudeHistory: Bool { self == .claude || self == .claudeAndGemini }
+    var shouldPollGemini: Bool { self == .gemini || self == .claudeAndGemini }
 }
 
 enum PrimaryUsageUnavailableReason: Equatable {
@@ -52,21 +70,37 @@ enum ClaudeUsageUnavailableReason: Equatable {
     case collectorBlocked(ClaudeCollectorStatus)
 }
 
+enum GeminiUsageUnavailableReason: Equatable {
+    case missingSnapshot
+    case staleSnapshot
+    case noUsableWindow
+    case collectorBlocked(GeminiCollectorStatus)
+}
+
+enum GeminiUsageDecision: Equatable {
+    case gemini
+    case unavailable(GeminiUsageUnavailableReason)
+}
+
 enum PrimaryUsageDecision: Equatable {
     case claude
     case codex
+    case gemini
+    case claudeAndGemini
     case claudeUnavailable(ClaudeUsageUnavailableReason)
+    case geminiUnavailable(GeminiUsageUnavailableReason)
     case grokUnavailable(PrimaryUsageUnavailableReason)
 }
 
 enum PrimaryUsageSelector {
     static let maximumCodexSnapshotAge: TimeInterval = 10 * 60
-    /// Claude percentages come from a 180s poll that only runs while this Mac is
-    /// awake, so a short staleness bound would flap. Up to a day an old reading
-    /// stays on screen under a "갱신 멈춤" warning (SnapshotFreshness), with
-    /// windows whose reset has passed shown as ended rather than as 0%; past a
-    /// day the reading is dropped instead.
+    /// Claude and Gemini percentages come from a 180s poll that only runs while
+    /// this Mac is awake, so a short staleness bound would flap. Up to a day an
+    /// old reading stays on screen under a "갱신 멈춤" warning
+    /// (SnapshotFreshness), with windows whose reset has passed shown as ended
+    /// rather than as 0%; past a day the reading is dropped instead.
     static let maximumClaudeSnapshotAge: TimeInterval = 24 * 3600
+    static let maximumGeminiSnapshotAge: TimeInterval = 24 * 3600
     static let maximumClockSkew: TimeInterval = 60
 
     static func decide(
@@ -74,6 +108,8 @@ enum PrimaryUsageSelector {
         codexSnapshot: CodexUsageSnapshot? = nil,
         claudeSnapshot: Snapshot? = nil,
         claudeCollectorState: ClaudeCollectorState? = nil,
+        geminiSnapshot: GeminiSnapshot? = nil,
+        geminiCollectorState: GeminiCollectorState? = nil,
         now: Date = Date()
     ) -> PrimaryUsageDecision {
         switch providerMode {
@@ -83,6 +119,19 @@ enum PrimaryUsageSelector {
                 collectorState: claudeCollectorState,
                 now: now
             )
+        case .gemini:
+            switch decideGemini(
+                snapshot: geminiSnapshot,
+                collectorState: geminiCollectorState,
+                now: now
+            ) {
+            case .gemini:
+                return .gemini
+            case .unavailable(let reason):
+                return .geminiUnavailable(reason)
+            }
+        case .claudeAndGemini:
+            return .claudeAndGemini
         case .grokTransition:
             return .grokUnavailable(.providerTransition)
         case .codex:
@@ -90,10 +139,10 @@ enum PrimaryUsageSelector {
         }
     }
 
-    private static func decideClaude(
+    static func decideClaude(
         snapshot: Snapshot?,
         collectorState: ClaudeCollectorState?,
-        now: Date
+        now: Date = Date()
     ) -> PrimaryUsageDecision {
         let collectorStatus = collectorState?.parsedStatus
 
@@ -125,6 +174,35 @@ enum PrimaryUsageSelector {
         return .claudeUnavailable(.staleSnapshot)
     }
 
+    static func decideGemini(
+        snapshot: GeminiSnapshot?,
+        collectorState: GeminiCollectorState?,
+        now: Date = Date()
+    ) -> GeminiUsageDecision {
+        let collectorStatus = collectorState?.parsedStatus
+
+        if let snapshot,
+           snapshot.hasUsableWindow,
+           snapshot.hasFreshCapture(
+               at: now,
+               maximumAge: maximumGeminiSnapshotAge,
+               maximumClockSkew: maximumClockSkew
+           ) {
+            return .gemini
+        }
+
+        if let collectorStatus, collectorStatus.blocksCollection {
+            return .unavailable(.collectorBlocked(collectorStatus))
+        }
+        guard let snapshot else {
+            return .unavailable(.missingSnapshot)
+        }
+        guard snapshot.hasUsableWindow else {
+            return .unavailable(.noUsableWindow)
+        }
+        return .unavailable(.staleSnapshot)
+    }
+
     private static func decideCodex(
         snapshot codexSnapshot: CodexUsageSnapshot?,
         now: Date
@@ -152,6 +230,10 @@ enum GrokUsageUnavailablePresentation {
 
 enum ClaudeUsageUnavailablePresentation {
     static let toolTip = "Claude 사용량: 공식 조회값 없음"
+}
+
+enum GeminiUsageUnavailablePresentation {
+    static let toolTip = "Gemini 사용량: 공식 조회값 없음"
 }
 
 extension CodexUsageSnapshot {

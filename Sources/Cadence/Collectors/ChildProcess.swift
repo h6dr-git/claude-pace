@@ -80,6 +80,46 @@ enum ChildProcess {
         return (outcome, output)
     }
 
+    /// Captures stdout and stderr separately into unlinked temporary files,
+    /// limited to `timeout` seconds. Useful when stdout carries structured JSON
+    /// and stderr carries diagnostic / auth messages.
+    static func captureOutputAndError(
+        _ executable: String,
+        _ arguments: [String],
+        environment: [String: String],
+        directory: String?,
+        timeout: TimeInterval
+    ) -> (outcome: Outcome, stdout: Data, stderr: Data) {
+        let outFD = unlinkedTemporaryFile()
+        guard outFD >= 0 else {
+            return (.notStarted(CocoaError(.fileWriteUnknown)), Data(), Data())
+        }
+        let errFD = unlinkedTemporaryFile()
+        guard errFD >= 0 else {
+            close(outFD)
+            return (.notStarted(CocoaError(.fileWriteUnknown)), Data(), Data())
+        }
+        let outFile = FileHandle(fileDescriptor: outFD, closeOnDealloc: true)
+        let errFile = FileHandle(fileDescriptor: errFD, closeOnDealloc: true)
+        defer {
+            try? outFile.close()
+            try? errFile.close()
+        }
+
+        let process = makeProcess(executable, arguments, environment: environment, directory: directory)
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = outFile
+        process.standardError = errFile
+        let outcome = run(process, timeout: timeout)
+        if case .notStarted = outcome { return (outcome, Data(), Data()) }
+
+        lseek(outFD, 0, SEEK_SET)
+        lseek(errFD, 0, SEEK_SET)
+        let stdout = (try? outFile.readToEnd()) ?? Data()
+        let stderr = (try? errFile.readToEnd()) ?? Data()
+        return (outcome, stdout, stderr)
+    }
+
     /// `"$bin" args </dev/null >"$file" 2>&1`, limited to `timeout` seconds.
     /// When the program cannot be started the reason is written into the
     /// file, as the shell would have printed it there.
@@ -110,7 +150,7 @@ enum ChildProcess {
 
     /// An open temporary file whose name is already gone (or -1).
     private static func unlinkedTemporaryFile() -> Int32 {
-        let template = (NSTemporaryDirectory() as NSString).appendingPathComponent("claudepace.XXXXXX")
+        let template = (NSTemporaryDirectory() as NSString).appendingPathComponent("cadence.XXXXXX")
         var name = Array(template.utf8CString)
         return name.withUnsafeMutableBufferPointer { (buffer: inout UnsafeMutableBufferPointer<CChar>) -> Int32 in
             guard let base = buffer.baseAddress else { return -1 }

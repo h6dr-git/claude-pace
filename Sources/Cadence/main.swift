@@ -3,8 +3,8 @@ import AppKit
 // A collector whose CLI exits early should see EPIPE on write, not die of SIGPIPE.
 signal(SIGPIPE, SIG_IGN)
 
-// `ClaudePace <command>` runs one of the collectors (formerly the tools/
-// scripts) and exits. See `ClaudePace help`.
+// `Cadence <command>` runs one of the collectors (formerly the tools/
+// scripts) and exits. See `Cadence help`.
 if let status = CommandLineTool.run(Array(CommandLine.arguments.dropFirst())) {
     exit(status)
 }

@@ -76,7 +76,11 @@ enum StatusLineBridge {
             signatureInput += JSONValue.array([name, limits]).compactText + "\n"
         }
         let signature = Shell.sha256Hex(signatureInput)
-        let interval = Shell.digits(Shell.setting(environment, "CLAUDEPACE_HISTORY_INTERVAL"), default: 300)
+        let interval = Shell.digits(
+            Shell.setting(environment, "CADENCE_HISTORY_INTERVAL")
+                ?? Shell.setting(environment, "CLAUDEPACE_HISTORY_INTERVAL"),
+            default: 300
+        )
         let timeout = Shell.digits(Shell.setting(environment, "USAGE_LOG_LOCK_TIMEOUT"), default: 120)
 
         let history = paths.appDir + "/.claude-history.sig"

@@ -1,17 +1,17 @@
 #!/bin/bash
-# Isolated regression for `ClaudePace poll-usage` (formerly tools/poll-usage.sh).
+# Isolated regression for `Cadence poll-usage` (formerly tools/poll-usage.sh).
 # A fake `claude` on PATH replays recorded `/usage` shapes into a throwaway
 # HOME, so no account is queried and the real snapshot is never touched.
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-bin="${CLAUDE_PACE_BIN:-$repo_dir/.build/release/ClaudePace}"
-[ -x "$bin" ] || { echo "build first: swift build -c release (or set CLAUDE_PACE_BIN)" >&2; exit 1; }
+bin="${CADENCE_BIN:-${CLAUDE_PACE_BIN:-$repo_dir/.build/release/Cadence}}"
+[ -x "$bin" ] || { echo "build first: swift build -c release (or set CADENCE_BIN)" >&2; exit 1; }
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/ai-usage-poll-test.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 
 fake_home="$scratch/home"
-appdir="$fake_home/Library/Application Support/ClaudePace"
+appdir="$fake_home/Library/Application Support/Cadence"
 mkdir -p "$appdir" "$scratch/bin"
 
 cat > "$scratch/bin/claude" <<'FAKE'
@@ -41,7 +41,7 @@ check() {
   fi
 }
 
-# poll_usage <name> [VAR=value...]: one `ClaudePace poll-usage` on the fake HOME
+# poll_usage <name> [VAR=value...]: one `Cadence poll-usage` on the fake HOME
 # with those variables set, its stdout in $poll_output. The poll ends with 0 on
 # every path, failures included (claude-collector-state.json names them), so
 # any other status is a crash, and a crashed poll leaves the snapshot as it
