@@ -6,6 +6,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var timer: Timer?
     private let popover = NSPopover()
     private var viewModel: PopoverViewModel?
+    private let updater = CadenceLocalUpdater()
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
 
@@ -48,7 +49,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.animates = true
         popover.delegate = self
 
+        updater.onChange = { [weak self] _ in
+            self?.render()
+        }
         refresh()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
+            self?.updater.checkIfDue()
+        }
 
         let t = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             self?.refresh()
@@ -84,6 +91,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // Opening the popover is itself proof the Mac is awake.
         sleepingSinceUptime = nil
         refresh()
+        updater.checkIfDue()
 
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         NSApp.activate(ignoringOtherApps: true)
@@ -288,20 +296,31 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statusItem.button?.image = statusImage(
             composition.image, codexView: codexView, toolTip: composition.toolTip
         )
-        statusItem.button?.toolTip = composition.toolTip
+        statusItem.button?.toolTip = updater.state.hasAvailableUpdate
+            ? "\(composition.toolTip)\n새 버전 업데이트 있음"
+            : composition.toolTip
 
         let isPolling = (primaryProviderMode.shouldPollClaude && claudePollStatus.runningFor != nil)
             || (primaryProviderMode.shouldPollGemini && geminiPollStatus.runningFor != nil)
 
         if let viewModel {
-            viewModel.update(composition: composition, isPolling: isPolling)
+            viewModel.update(
+                composition: composition,
+                isPolling: isPolling,
+                updateState: updater.state,
+                installedCommit: updater.installedCommitShort
+            )
         } else {
             let vm = PopoverViewModel(
                 composition: composition,
                 isPolling: isPolling,
+                updateState: updater.state,
+                installedCommit: updater.installedCommitShort,
                 onChooseRing: { [weak self] ring in self?.applyRingSetting(ring) },
                 onChooseGeminiRing: { [weak self] ring in self?.applyGeminiRingSetting(ring) },
                 onRefresh: { [weak self] in self?.manualRefresh() },
+                onCheckUpdate: { [weak self] in self?.updater.checkNow(manual: true) },
+                onInstallUpdate: { [weak self] in self?.updater.installUpdate() },
                 onQuit: { [weak self] in self?.quit() }
             )
             self.viewModel = vm

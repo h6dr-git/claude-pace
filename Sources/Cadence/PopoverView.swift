@@ -10,19 +10,28 @@ final class PopoverViewModel: ObservableObject {
     @Published var geminiRingOptions: [GeminiRingOption]
     @Published var showRingSettings: Bool
     @Published var hoveredID: String?
+    @Published var updateState: CadenceUpdateState
+    @Published var installedCommit: String
+    @Published var dismissedUpdateCommit: String?
 
     let onChooseRing: (RingSetting) -> Void
     let onChooseGeminiRing: (GeminiRingSetting) -> Void
     let onRefresh: () -> Void
+    let onCheckUpdate: () -> Void
+    let onInstallUpdate: () -> Void
     let onQuit: () -> Void
 
     init(
         composition: MenuComposition,
         isPolling: Bool,
         showRingSettings: Bool = false,
+        updateState: CadenceUpdateState = .idle,
+        installedCommit: String = "",
         onChooseRing: @escaping (RingSetting) -> Void,
         onChooseGeminiRing: @escaping (GeminiRingSetting) -> Void,
         onRefresh: @escaping () -> Void,
+        onCheckUpdate: @escaping () -> Void = {},
+        onInstallUpdate: @escaping () -> Void = {},
         onQuit: @escaping () -> Void
     ) {
         self.document = PopoverDocument(composition: composition)
@@ -31,17 +40,53 @@ final class PopoverViewModel: ObservableObject {
         self.geminiRingOptions = composition.geminiRingOptions
         self.showRingSettings = showRingSettings
         self.hoveredID = nil
+        self.updateState = updateState
+        self.installedCommit = installedCommit
+        self.dismissedUpdateCommit = nil
         self.onChooseRing = onChooseRing
         self.onChooseGeminiRing = onChooseGeminiRing
         self.onRefresh = onRefresh
+        self.onCheckUpdate = onCheckUpdate
+        self.onInstallUpdate = onInstallUpdate
         self.onQuit = onQuit
     }
 
-    func update(composition: MenuComposition, isPolling: Bool) {
+    func update(
+        composition: MenuComposition,
+        isPolling: Bool,
+        updateState: CadenceUpdateState? = nil,
+        installedCommit: String? = nil
+    ) {
         self.document = PopoverDocument(composition: composition)
         self.isPolling = isPolling
         self.ringOptions = composition.ringOptions
         self.geminiRingOptions = composition.geminiRingOptions
+        if let updateState {
+            if case .available(_, _, let remote, _) = updateState, dismissedUpdateCommit != remote {
+                dismissedUpdateCommit = nil
+            }
+            self.updateState = updateState
+        }
+        if let installedCommit {
+            self.installedCommit = installedCommit
+        }
+    }
+
+    var shouldShowUpdateBanner: Bool {
+        switch updateState {
+        case .updating, .failed:
+            return true
+        case .available(_, _, let remote, _):
+            return dismissedUpdateCommit != remote
+        case .idle, .checking, .upToDate:
+            return false
+        }
+    }
+
+    func dismissUpdateBanner() {
+        if case .available(_, _, let remote, _) = updateState {
+            dismissedUpdateCommit = remote
+        }
     }
 
     func setHover(_ id: String, active: Bool) {
@@ -540,6 +585,10 @@ struct PopoverRootView: View {
 
                     if let history = viewModel.document.history {
                         HistoryCardView(history: history, isDark: isDark)
+                    }
+
+                    if viewModel.shouldShowUpdateBanner {
+                        CadenceUpdateBannerView(viewModel: viewModel, isDark: isDark)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -1086,6 +1135,182 @@ private struct RingSettingsScreen: View {
                 .padding(.vertical, 9)
                 .background(CardSurface(isDark: isDark))
             }
+
+            // App Update Card inside Settings
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text("앱 업데이트")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        if !viewModel.installedCommit.isEmpty {
+                            Text(viewModel.installedCommit)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(updateSettingsSubtitle)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 4)
+
+                if case .available(_, _, _, let blocked) = viewModel.updateState, blocked == nil {
+                    Button("업데이트") {
+                        viewModel.onInstallUpdate()
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.accentColor)
+                    )
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        viewModel.onCheckUpdate()
+                    } label: {
+                        HStack(spacing: 4) {
+                            if viewModel.updateState.isBusy {
+                                ProgressView().controlSize(.mini).scaleEffect(0.75)
+                            }
+                            Text(viewModel.updateState == .checking ? "확인 중…" : "확인")
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.primary.opacity(isDark ? 0.10 : 0.06))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.updateState.isBusy)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8.5)
+            .background(CardSurface(isDark: isDark))
+        }
+    }
+
+    private var updateSettingsSubtitle: String {
+        switch viewModel.updateState {
+        case .idle: return "GitHub 새 커밋 자동 확인"
+        case .checking: return "GitHub에서 확인 중…"
+        case .upToDate(let c): return "최신 버전이에요 (\(c))"
+        case .available(let n, let s, _, let blocked): return blocked ?? "새 커밋 \(n)개 · \(s)"
+        case .updating(let msg): return msg
+        case .failed(let msg): return msg
+        }
+    }
+}
+
+private struct CadenceUpdateBannerView: View {
+    @ObservedObject var viewModel: PopoverViewModel
+    let isDark: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if case .updating = viewModel.updateState {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.8)
+            } else {
+                Image(systemName: isError ? "exclamationmark.triangle.fill" : "arrow.down.circle.fill")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(isError ? Color.orange : Color.accentColor)
+            }
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(headline)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(detail)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 4)
+
+            if case .available(_, _, _, let blocked) = viewModel.updateState {
+                if blocked == nil {
+                    Button("업데이트") {
+                        viewModel.onInstallUpdate()
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8.5)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.accentColor)
+                    )
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    viewModel.dismissUpdateBanner()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.plain)
+            } else if case .failed = viewModel.updateState {
+                Button("재시도") {
+                    viewModel.onCheckUpdate()
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3.5)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(isDark ? 0.12 : 0.07))
+                )
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8.5)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color.accentColor.opacity(isDark ? 0.14 : 0.09))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(Color.accentColor.opacity(isDark ? 0.32 : 0.24), lineWidth: 0.75)
+                )
+        )
+    }
+
+    private var isError: Bool {
+        if case .failed = viewModel.updateState { return true }
+        return false
+    }
+
+    private var headline: String {
+        switch viewModel.updateState {
+        case .available(let count, _, _, _): return "새 버전 있어요 (\(count)개)"
+        case .updating: return "업데이트 중…"
+        case .failed: return "업데이트 실패"
+        default: return ""
+        }
+    }
+
+    private var detail: String {
+        switch viewModel.updateState {
+        case .available(_, let summary, _, let blocked): return blocked ?? summary
+        case .updating(let msg): return msg
+        case .failed(let msg): return msg
+        default: return ""
         }
     }
 }
