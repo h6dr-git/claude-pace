@@ -227,9 +227,17 @@ final class CadenceLocalUpdater {
             self.state = .updating("새 버전으로 재시작 중…")
             let uid = getuid()
             let qBin = "'" + builtBin.replacingOccurrences(of: "'", with: "'\\''") + "'"
+            let plistPath = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/LaunchAgents/local.cadence.plist").path
+            let qPlist = "'" + plistPath.replacingOccurrences(of: "'", with: "'\\''") + "'"
+            // 새 바이너리는 ad-hoc CDHash가 바뀌므로 kickstart만 하면 macOS LWCR(OS_REASON_CODESIGNING)에 막힌다.
+            // 반드시 bootout → bootstrap으로 다시 올려 launchd의 LWCR을 갱신한다.
             let restartScript = """
-            if launchctl print "gui/\(uid)/local.cadence" >/dev/null 2>&1; then
-              launchctl kickstart -k "gui/\(uid)/local.cadence"
+            codesign --force -s - \(qBin) >/dev/null 2>&1 || true
+            if [ -f \(qPlist) ]; then
+              launchctl bootout "gui/\(uid)/local.cadence" 2>/dev/null || true
+              sleep 0.6
+              launchctl bootstrap "gui/\(uid)" \(qPlist)
             else
               sleep 0.4
               nohup \(qBin) >/dev/null 2>&1 &
